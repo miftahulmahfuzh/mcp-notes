@@ -567,8 +567,11 @@ function normalizeDetail(d: TitleDetail): TitleDetail {
   };
 }
 
+/** Above the library's real size for a long while yet: the homepage shows every title, not a cut-off page of them. */
+const LIBRARY_LIST_LIMIT = 50_000;
+
 export async function fetchMovies(signal?: AbortSignal): Promise<TitleListItem[]> {
-  const j = await getJson<TitleListResponse>('/api/movies', signal);
+  const j = await getJson<TitleListResponse>(`/api/movies?limit=${LIBRARY_LIST_LIMIT}`, signal);
   return list(j.titles);
 }
 

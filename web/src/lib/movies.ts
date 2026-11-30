@@ -84,9 +84,9 @@ export function kindLabel(kind: TitleKind): string {
   return kind === 'movie' ? 'film' : 'series';
 }
 
-/** The chip on a poster. Unwatched shows nothing: a clean poster is the invitation. */
+/** The chip on a poster. Unwatched shows nothing: a clean poster is the invitation. In progress shows nothing too: almost every title on the homepage carries it since the torrent soak, so the tag stopped being informative. */
 export function stateBadge(state: WatchState): string | null {
-  return state === 'unwatched' ? null : STATE_LABEL[state];
+  return state === 'unwatched' || state === 'in_progress' ? null : STATE_LABEL[state];
 }
 
 /** Seconds -> `45:00` / `2:03:05`. */

@@ -63,7 +63,7 @@ beforeEach(() => {
       if (url.startsWith('/api/movies') && off) return json({ error: 'movies_off', message: 'off' }, 503);
       if (url.startsWith('/api/stream/torrents?'))
         return json({ original_language: 'en', listed_at: null, cached: false, candidates: [{ info_hash: 'c'.repeat(40), name: 'How.to.Make.a.Killing.2026.1080p.WEB', height: 1080, size_bytes: 2e9, seeds: 30, scrape: null, from: ['torrentio'], audio: { languages: [], how: 'unknown', heard_probability: null }, worked: false, failed: null, blacklisted: null, dub_group: null, heard_dub: false, dub_named: false, left_out: null, remembered: false, on_disk: false }] });
-      if (url === '/api/movies') return json({ titles });
+      if (url.startsWith('/api/movies?limit=')) return json({ titles });
       if (url === '/api/movies/status') return json(STATUS);
       if (url === '/api/movies/player') return json(player);
       if (url === '/api/movies/unmatched') return json({ files: UNMATCHED });

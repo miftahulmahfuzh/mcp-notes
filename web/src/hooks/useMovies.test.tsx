@@ -48,7 +48,7 @@ beforeEach(() => {
       const url = String(input);
       calls.push(`${init?.method ?? 'GET'} ${url}`);
       if (off) return json({ error: 'movies_off', message: 'off' }, 503);
-      if (url === '/api/movies') return json({ titles: TITLES });
+      if (url.startsWith('/api/movies?limit=')) return json({ titles: TITLES });
       if (url === '/api/movies/status') return json(STATUS);
       if (url === '/api/movies/player') return json(players.length > 1 ? players.shift() : players[0]);
       if (url === '/api/movies/unmatched') return json({ files: UNMATCHED });
@@ -94,7 +94,7 @@ describe('useMovies', () => {
     const es = FakeES.all.find((e) => e.url === '/api/movies/events');
     expect(es).toBeDefined();
     act(() => es!.emit('changed'));
-    await waitFor(() => expect(count('GET /api/movies')).toBe(2));
+    await waitFor(() => expect(count('GET /api/movies?limit=50000')).toBe(2));
     rerender({ on: false });
     expect(es!.closed).toBe(true);
   });
@@ -112,15 +112,15 @@ describe('useMovies', () => {
     renderHook(() => useMovies(true, { title: 'movie-467905', unmatched: false }));
     await flush(0);
     expect(count('GET /api/movies/player')).toBe(1);
-    expect(count('GET /api/movies')).toBe(1);
+    expect(count('GET /api/movies?limit=50000')).toBe(1);
     expect(count('GET /api/movies/movie-467905')).toBe(1);
     await flush(PLAY_POLL_MS);
     expect(count('GET /api/movies/player')).toBe(2);
     expect(count('GET /api/movies/movie-467905')).toBe(2);
-    expect(count('GET /api/movies')).toBe(1);
+    expect(count('GET /api/movies?limit=50000')).toBe(1);
     await flush(PLAY_POLL_MS);
     // The third read says idle: the play ended, so the library is read once more.
-    expect(count('GET /api/movies')).toBe(2);
+    expect(count('GET /api/movies?limit=50000')).toBe(2);
     const players3 = count('GET /api/movies/player');
     await flush(PLAY_POLL_MS * 3);
     expect(count('GET /api/movies/player')).toBe(players3);

@@ -55,7 +55,7 @@ beforeEach(() => {
         // A season call changes two episodes; an undo sends those two back.
         return json({ watched: body.watched, changed: body.episodes ?? [{ season: body.season, episode: 1 }, { season: body.season, episode: 2 }], title: null });
       }
-      if (url === '/api/movies') return json({ titles: TITLES });
+      if (url.startsWith('/api/movies?limit=')) return json({ titles: TITLES });
       if (url === '/api/movies/stream') return json(streamList);
       if (url === '/api/movies/status') return json(STATUS);
       if (url === '/api/movies/player') return json(player);

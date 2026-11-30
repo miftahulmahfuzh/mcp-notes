@@ -344,7 +344,7 @@ export function moviesApiRoutes(
       }
       const body: StreamListResponse = {
         enabled: true,
-        titles: await listStreamTitles(db, {}, ctx, window.since),
+        titles: await listStreamTitles(db, { limit: MAX_LIST_LIMIT }, ctx, window.since),
         fresh_days: window.freshDays,
         site_titles: (await movies.repo.siteTitles(movies.host)).map(siteTitleView),
       };

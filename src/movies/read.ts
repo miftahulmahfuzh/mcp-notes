@@ -39,7 +39,7 @@ export const TITLE_SORTS = ['recent', 'title', 'year', 'rating'] as const;
 export type TitleSort = (typeof TITLE_SORTS)[number];
 
 export const DEFAULT_LIST_LIMIT = 1000;
-export const MAX_LIST_LIMIT = 5000;
+export const MAX_LIST_LIMIT = 50_000;
 export const DEFAULT_HISTORY_LIMIT = 50;
 export const MAX_HISTORY_LIMIT = 500;
 export const DETAIL_PLAY_LIMIT = 50;
