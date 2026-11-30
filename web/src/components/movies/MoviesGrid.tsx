@@ -89,7 +89,15 @@ export function MoviesGrid({ titles, player = null, filter, onFilter, onOpen, on
         <div className="mv-grid" role="list" aria-label="Posters">
           {shown.map((t) => (
             <div key={t.id} role="listitem">
-              <PosterTile title={t} side={side} live={tileLive(t.id, player)} livePlace={tileLivePlace(t.id, player)} onOpen={onOpen} onMark={onMark} />
+              <PosterTile
+                title={t}
+                side={side}
+                live={tileLive(t.id, player)}
+                livePlace={tileLivePlace(t.id, player)}
+                onOpen={onOpen}
+                onMark={onMark}
+                hideStateBadge={filter.state === 'finished'}
+              />
             </div>
           ))}
         </div>

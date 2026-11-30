@@ -16,6 +16,8 @@ export interface PosterTileProps {
   onOpen: (titleId: string) => void;
   /** Sets the title's watched flag or, on the Stream side, its "interested" or "not interested" mark from the grid. Without it the poster has no buttons. */
   onMark?: (title: TitleListItem, patch: TitleMark) => void;
+  /** The grid's own state filter already says every poster shown is e.g. finished: the badge would repeat it on every tile, so leave it off. */
+  hideStateBadge?: boolean;
 }
 
 /**
@@ -23,9 +25,9 @@ export interface PosterTileProps {
  * Under the pointer (or keyboard focus) it shows the watched flag and, on the Stream side, "interested" and "not interested":
  * one click, no confirmation. A series' watched flag covers every season.
  */
-export function PosterTile({ title: t, live = null, livePlace = 'VLC', side = 'library', onOpen, onMark }: PosterTileProps) {
+export function PosterTile({ title: t, live = null, livePlace = 'VLC', side = 'library', onOpen, onMark, hideStateBadge = false }: PosterTileProps) {
   const gone = isGone(t, side);
-  const badge = stateBadge(t.state);
+  const badge = hideStateBadge ? null : stateBadge(t.state);
   const progress = tileProgress(t);
   const titleId = t.movie_id ?? t.id;
   const href = moviesHref(side === 'stream' ? { title: titleId, unmatched: false, stream: true } : { title: titleId, unmatched: false });
