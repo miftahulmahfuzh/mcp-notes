@@ -4,6 +4,7 @@ import type { AppDeps } from './deps.js';
 import { startStreamJobs } from './directStream/startJobs.js';
 import { startEmbeddingWorkers } from './embeddings/start.js';
 import { startImagesBackground } from './images/start.js';
+import { startJiraWatch } from './jira/start.js';
 import { startMoviesSync } from './movies/start.js';
 import { startSessionsBackground } from './sessions/start.js';
 import type { Summarizer } from './sessions/summarize.js';
@@ -24,7 +25,7 @@ export interface BackgroundOptions {
 /**
  * Long-running work beside the HTTP server, each started by a function beside its subsystem, in this order: the inbox
  * (after the legacy images are copied in), the note and image embedding workers, the Claude Code session jobs, the
- * Seer Adversarial reviewer, the movies library's poll loop, the Stream side's jobs, and the hourly egress line.
+ * Seer Adversarial reviewer, the movies library's poll loop, the Stream side's jobs, the hourly egress line, and the Jira watch (off unless asked for).
  * Returns one stop: timers first, then the inbox, then the seek previews and the downloads, then every other closer
  * in parallel (each bounded by its grace, well under main.ts's 10 s exit).
  */
@@ -36,12 +37,13 @@ export async function startBackground(deps: AppDeps, options: BackgroundOptions 
   startMoviesSync(deps);
   const stream = startStreamJobs(deps);
   const stopEgress = startEgressLine(deps.db);
+  const jiraWatch = startJiraWatch(deps);
 
   return async () => {
     stopEgress();
     sessions.halt();
     await images.close();
     await stream.closeFirst();
-    await Promise.all([...embeddings.closers(), ...sessions.closers(), deps.adversary?.close(), deps.movies?.close(), ...stream.closers()]);
+    await Promise.all([...embeddings.closers(), ...sessions.closers(), deps.adversary?.close(), deps.movies?.close(), jiraWatch?.close(), ...stream.closers()]);
   };
 }

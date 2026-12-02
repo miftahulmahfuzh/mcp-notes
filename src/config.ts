@@ -505,6 +505,51 @@ export const DEFAULT_ADVERSARY_CONFIG: AdversaryConfig = {
   dispatchNightly: false,
 }
 
+export const DEFAULT_JIRA_WATCH_JQL =
+  'resolution = Unresolved AND issuetype = Bug AND created >= -30d AND assignee = currentUser()'
+export const DEFAULT_JIRA_WATCH_MODEL = 'claude-fable-5-2'
+export const DEFAULT_JIRA_WATCH_PERMISSION_MODE = 'auto'
+export const DEFAULT_JIRA_WATCH_POLL_MS = 120_000
+export const DEFAULT_JIRA_WATCH_DAILY_CAP = 5
+export const JIRA_WATCH_PERMISSION_MODES = ['auto', 'acceptEdits', 'bypassPermissions', 'default', 'dontAsk', 'plan'] as const
+
+/** The Jira watch (src/jira/*): a new matching ticket opens a Claude Code session in tmux. */
+export interface JiraWatchConfig {
+  /** `NOTESD_JIRA_WATCH`, default OFF. On only with `on` and both `JIRA_WATCH_BASE_URL` and `JIRA_WATCH_REPO_DIR` set. */
+  enabled: boolean
+  /** `JIRA_WATCH_BASE_URL`: the Jira address, no trailing slash. Empty when off. */
+  baseUrl: string
+  /** `JIRA_WATCH_REPO_DIR`: the checkout a ticket's session starts in. Empty when off. */
+  repoDir: string
+  /** `JIRA_WATCH_JQL`: the candidates Jira is asked for. */
+  jql: string
+  /** `JIRA_WATCH_MATCH`: a candidate counts when it is assigned to the owner, or this (case-insensitive) matches its summary, a label or a component. Null: the owner's tickets only. */
+  match: string | null
+  /** `JIRA_WATCH_CREDENTIALS_FILE`: a KEY=VALUE file with JIRA_PAT, or JIRA_USER and JIRA_PASS. Null: the two reader skills' files. */
+  credentialsFile: string | null
+  /** `JIRA_WATCH_MODEL`. */
+  model: string
+  /** `JIRA_WATCH_PERMISSION_MODE`. */
+  permissionMode: string
+  /** `JIRA_WATCH_POLL_MS`. */
+  pollMs: number
+  /** `JIRA_WATCH_DAILY_CAP`: sessions opened per 24 hours. */
+  dailyCap: number
+}
+
+export const DEFAULT_JIRA_WATCH_CONFIG: JiraWatchConfig = {
+  enabled: false,
+  baseUrl: '',
+  repoDir: '',
+  jql: DEFAULT_JIRA_WATCH_JQL,
+  match: null,
+  credentialsFile: null,
+  model: DEFAULT_JIRA_WATCH_MODEL,
+  permissionMode: DEFAULT_JIRA_WATCH_PERMISSION_MODE,
+  pollMs: DEFAULT_JIRA_WATCH_POLL_MS,
+  dailyCap: DEFAULT_JIRA_WATCH_DAILY_CAP,
+}
+
 export const DEFAULT_MOVIES_SCAN_MS = 120_000
 export const DEFAULT_MOVIES_MIN_SECONDS = 900
 export const DEFAULT_MOVIES_DONE_DIRS: readonly string[] = ['Done']
@@ -644,6 +689,8 @@ export interface Config {
   dword: DwordConfig
   /** The movies library. `enabled: false` starts nothing (DEFAULT_MOVIES_CONFIG in tests). */
   movies: MoviesConfig
+  /** The Jira watch. Absent (a config built by a test) is the same as `enabled: false`. */
+  jiraWatch?: JiraWatchConfig
   /** The streaming tools. Absent (a config built by a test) is the same as `enabled: false`. */
   streaming?: StreamingConfig
   /** Direct streaming. Absent (a config built by a test) is the same as `enabled: false`. */
@@ -834,6 +881,45 @@ export function parseAdversary(env: Record<string, string | undefined>): Adversa
     stockTimeoutMs: parsePositiveInt('ADVERSARY_STOCK_TIMEOUT_MS', env.ADVERSARY_STOCK_TIMEOUT_MS, DEFAULT_ADVERSARY_STOCK_TIMEOUT_MS),
     pollMs: parsePositiveInt('ADVERSARY_POLL_MS', env.ADVERSARY_POLL_MS, DEFAULT_ADVERSARY_POLL_MS),
     dispatchNightly: parseSwitch('NOTESD_SEER_DISPATCH', env.NOTESD_SEER_DISPATCH),
+  }
+}
+
+/**
+ * The Jira watch is OFF unless NOTESD_JIRA_WATCH=on: it opens Claude Code sessions on its own, so a daemon that was
+ * not told to (a test, the throwaway daemon, the other laptop) must never do it. `on` without an address or a
+ * checkout throws; a pattern that is not a regular expression, an unknown permission mode or a poll under 30 s too.
+ */
+export function parseJiraWatch(env: Record<string, string | undefined>): JiraWatchConfig {
+  const raw = env.NOTESD_JIRA_WATCH?.trim() ?? ''
+  if (raw === '' || !parseSwitch('NOTESD_JIRA_WATCH', raw)) return DEFAULT_JIRA_WATCH_CONFIG
+  const baseUrl = parseHttpBase('JIRA_WATCH_BASE_URL', env.JIRA_WATCH_BASE_URL, '')
+  const repoDir = parseOptionalAbsolutePath('JIRA_WATCH_REPO_DIR', env.JIRA_WATCH_REPO_DIR)
+  if (baseUrl === '' || repoDir === null) {
+    throw new ConfigError('NOTESD_JIRA_WATCH=on needs JIRA_WATCH_BASE_URL and JIRA_WATCH_REPO_DIR')
+  }
+  const match = env.JIRA_WATCH_MATCH?.trim() || null
+  try {
+    if (match !== null) new RegExp(match, 'i')
+  } catch {
+    throw new ConfigError(`JIRA_WATCH_MATCH must be a regular expression, got "${match}"`)
+  }
+  const permissionMode = env.JIRA_WATCH_PERMISSION_MODE?.trim() || DEFAULT_JIRA_WATCH_PERMISSION_MODE
+  if (!(JIRA_WATCH_PERMISSION_MODES as readonly string[]).includes(permissionMode)) {
+    throw new ConfigError(`JIRA_WATCH_PERMISSION_MODE must be one of ${JIRA_WATCH_PERMISSION_MODES.join(', ')}, got "${permissionMode}"`)
+  }
+  const pollMs = parsePositiveInt('JIRA_WATCH_POLL_MS', env.JIRA_WATCH_POLL_MS, DEFAULT_JIRA_WATCH_POLL_MS)
+  if (pollMs < 30_000) throw new ConfigError(`JIRA_WATCH_POLL_MS must be at least 30000, got "${pollMs}"`)
+  return {
+    enabled: true,
+    baseUrl,
+    repoDir,
+    jql: env.JIRA_WATCH_JQL?.trim() || DEFAULT_JIRA_WATCH_JQL,
+    match,
+    credentialsFile: parseOptionalAbsolutePath('JIRA_WATCH_CREDENTIALS_FILE', env.JIRA_WATCH_CREDENTIALS_FILE),
+    model: parseModel('JIRA_WATCH_MODEL', env.JIRA_WATCH_MODEL, DEFAULT_JIRA_WATCH_MODEL),
+    permissionMode,
+    pollMs,
+    dailyCap: parsePositiveInt('JIRA_WATCH_DAILY_CAP', env.JIRA_WATCH_DAILY_CAP, DEFAULT_JIRA_WATCH_DAILY_CAP),
   }
 }
 
@@ -1142,6 +1228,9 @@ function parseTorrentSiteOrigin(name: string, raw: string | undefined, fallback:
  * NOTESD_TORRENT_APIBAY_URL, NOTESD_TORRENT_EZTV_URL, NOTESD_TORRENT_TORRENTSDB_URL, NOTESD_TORRENT_PEERFLIX_URL,
  * NOTESD_TORRENT_KNABEN_URL, NOTESD_TORRENT_BITSEARCH_URL, NOTESD_TORRENT_TORRENTSCSV_URL (a number below 1 or a non-http address throw ConfigError),
  * NOTESD_FFMPEG_BIN.
+ * Jira watch keys: NOTESD_JIRA_WATCH (default off), JIRA_WATCH_BASE_URL, JIRA_WATCH_REPO_DIR, JIRA_WATCH_JQL,
+ * JIRA_WATCH_MATCH, JIRA_WATCH_CREDENTIALS_FILE, JIRA_WATCH_MODEL, JIRA_WATCH_PERMISSION_MODE, JIRA_WATCH_POLL_MS,
+ * JIRA_WATCH_DAILY_CAP (see parseJiraWatch for what throws).
  * Torrent Whisper keys: NOTESD_TORRENT_WHISPER, NOTESD_TORRENT_WHISPER_DIR, NOTESD_TORRENT_WHISPER_PYTHON,
  * NOTESD_TORRENT_WHISPER_MODEL, NOTESD_TORRENT_WHISPER_STRETCH_S (a relative
  * folder or Python, a model name with spaces or `..`, or a stretch under 5 s throw ConfigError).
@@ -1178,6 +1267,7 @@ export function loadConfig(options: LoadConfigOptions = {}): Config {
     adversary: parseAdversary(env),
     dword: parseDword(env),
     movies: parseMovies(env),
+    jiraWatch: parseJiraWatch(env),
     streaming: { enabled: parseSwitch('NOTESD_STREAMING', env.NOTESD_STREAMING) },
     directStream: parseDirectStream(env),
     torrent: parseTorrent(env, dataDir),

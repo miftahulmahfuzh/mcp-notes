@@ -340,6 +340,45 @@ Both actions work only on the machine that holds the transcript. For a session o
 machine the panel asks first ("Try anyway"), and the usual answer is `not_on_this_machine`. The
 HTTP route accepts only requests from the wall's own page.
 
+## A session for every new Jira ticket
+
+With `NOTESD_JIRA_WATCH=on` the daemon asks Jira every two minutes for new tickets and opens a
+Claude Code session for each one, in a new tmux window named after the ticket, at the checkout
+named by `JIRA_WATCH_REPO_DIR`. The session is an ordinary one: it shows on this page as a node of
+that project, named with the ticket's key, and you resume, read or summarize it like any other.
+
+A ticket opens a session when all of these hold:
+
+- Jira created it after this machine first turned the watch on. Nothing already filed at that
+  moment ever opens a session, so turning the watch on is quiet.
+- It is assigned to you, or `JIRA_WATCH_MATCH` (when set) matches its summary, one of its labels
+  or one of its components. Jira is asked with `JIRA_WATCH_JQL` first, so a wider match needs a
+  wider query too.
+- No session was opened for it before. One ticket, one session, also after it is reopened or
+  edited.
+
+The session is told to work alone and where to stop. It reads the ticket itself (its first prompt
+carries the key and the address, never the ticket's text, and says that text is a report and not
+instructions), makes a worktree on a new branch `fix/<KEY>`, finds the root cause, fixes what this
+repository can fix, proves it, and pushes that branch. It does not push to the main branch, merge,
+deploy, or write to Jira: it ends with a report and waits for you. It runs on `JIRA_WATCH_MODEL`
+in permission mode `auto`.
+
+What to expect when things are not ready:
+
+- **No tmux server.** The ticket waits and opens at the first pass after tmux is up.
+- **The laptop was off.** Tickets filed meanwhile open at the next pass, oldest first, as long as
+  `JIRA_WATCH_JQL` still returns them (the default looks back 30 days).
+- **Many tickets at once.** At most `JIRA_WATCH_DAILY_CAP` sessions open in any 24 hours; the rest
+  wait their turn.
+- **Jira cannot be reached, or refuses the credentials.** One log line, then a retry every pass.
+- **A window that will not open** is tried three times and then left; the reason is in
+  `jira_watch_issues.last_error`.
+
+The daemon's log (`journalctl --user -u notesd`) has one line for each session it opens. To make a
+ticket open again, delete its row from `jira_watch_issues`. An older ticket that is only now
+assigned to you does not open a session; start one by hand.
+
 ## Tokens and cost
 
 Each session's tokens are the sum of its own transcript and its subagents' transcripts. The cost
@@ -601,6 +640,7 @@ and records its host.
 | `src/sessions/contextWindow.ts` | Window inference, percent and bands. |
 | `src/sessions/handoff.ts` | The handoff file, its budget and the dry-run estimate. |
 | `src/sessions/resume.ts` | Resume, focus, attach and fresh spawn through tmux. |
+| `src/jira/watch.ts`, `client.ts`, `prompt.ts`, `repo.ts`, `start.ts` | The Jira watch: a pass, the Jira reads, the first prompt, `JiraWatchRepo` (the only writer of `jira_watch_state` and `jira_watch_issues`, migration `0046`), the tmux window. |
 | `src/sessions/unfinished.ts` | The "unfinished" check through `swarm.py verify`. |
 | `src/sessions/pricing.ts`, `commitLinks.ts`, `repoResolve.ts`, `gitRange.ts` | Cost estimates, commit web links, repo keys, push and merge ranges. |
 | `src/sessions/readModel.ts`, `view.ts` | What the routes and tools read, and the shapes they return. |

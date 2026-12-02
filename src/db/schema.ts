@@ -2095,3 +2095,40 @@ export const reminders = pgTable(
 )
 
 export type ReminderRow = typeof reminders.$inferSelect
+
+/**
+ * The Jira watch (migration 0046, src/jira/*). Written only by JiraWatchRepo (src/jira/repo.ts). `jira_watch_state` is
+ * one row: `since` is when this machine first watched, and only a ticket Jira created after it ever opens a session.
+ * `jira_watch_issues` is one row per ticket a session was opened (or tried) for, so a ticket opens one session, once.
+ * Per machine, never on Neon: not in SHARED_IMPORT_TABLES.
+ */
+export const jiraWatchState = pgTable(
+  'jira_watch_state',
+  {
+    id: integer('id').primaryKey(),
+    since: timestamp('since', { withTimezone: true, mode: 'date' }).notNull(),
+  },
+  (t) => [check('jira_watch_state_one_row', sql`${t.id} = 1`)],
+)
+
+export const jiraWatchIssues = pgTable(
+  'jira_watch_issues',
+  {
+    key: text('key').primaryKey(),
+    summary: text('summary').notNull(),
+    issueCreatedAt: timestamp('issue_created_at', { withTimezone: true, mode: 'date' }).notNull(),
+    status: text('status').notNull(),
+    attempts: integer('attempts').notNull().default(0),
+    window: text('window'),
+    lastError: text('last_error'),
+    seenAt: timestamp('seen_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+    spawnedAt: timestamp('spawned_at', { withTimezone: true, mode: 'date' }),
+  },
+  (t) => [
+    check('jira_watch_issues_key_check', sql`length(${t.key}) between 1 and 64`),
+    check('jira_watch_issues_status_check', sql`${t.status} in ('spawned', 'failed')`),
+    index('jira_watch_issues_spawned_idx').on(t.spawnedAt),
+  ],
+)
+
+export type JiraWatchIssueRow = typeof jiraWatchIssues.$inferSelect

@@ -12,6 +12,7 @@ feature. Most files have four sections: `Sub-features`, `How to get to it (user 
 | Recycle bin (restore, delete forever) | [recycle-bin.md](recycle-bin.md) | API, wall |
 | The wall: live updates, editor, sidebar and rail, views, tag filters, deep links, polling, static fallback | [wall.md](wall.md) | wall, API |
 | Projects: Claude Code session graph | [projects.md](projects.md) | API, MCP, wall `/projects` |
+| Jira watch: a new matching ticket opens a Claude Code session (off in every throwaway daemon; `NOTESD_JIRA_WATCH=off` is pinned) | [jira-watch.md](jira-watch.md) | unit tests only; never driven against the real Jira or tmux |
 | Reminders: `remind` tool, due reminders in a fresh Claude Code session's start context, the daemon's one-week seed | [reminders.md](reminders.md) | MCP, the SessionStart hook route, database |
 | Chat bar and chat history | [chat.md](chat.md) | wall, API (billed) |
 | Claude Code integration: the `/mcp` transport and its guard, the `/n` capture hook, pasted pictures, hook parent links, clickable ids (`note-links`, `/open`), the hook merge | [claude-code.md](claude-code.md) | MCP, the hook routes (curl), hook scripts, unit tests |

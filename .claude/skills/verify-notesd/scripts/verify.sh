@@ -253,6 +253,9 @@ EOF
     CLAUDE_HOME="$dir/claude"
     NOTES_WORKTREES_DIR="$dir/worktrees"
     NOTESD_SWARM_SCRIPT="$dir/no-swarm.py"
+    # A throwaway daemon never watches the owner's Jira or opens Claude Code sessions for its tickets
+    # (.env.local may turn the watch on for the real daemon).
+    NOTESD_JIRA_WATCH=off
     # A throwaway daemon never writes into the owner's stream cache folder (.env.local may name one).
     NOTESD_STREAM_CACHE_DIR="$dir/data/movies/stream-cache"
     # A throwaway daemon never writes into the owner's torrent folder either.
