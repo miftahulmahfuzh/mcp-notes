@@ -426,16 +426,17 @@ describe('the streaming sites are the last resort, after direct streaming found 
     const t = setup({ known: SITE, site: PLAYING, torrentHasIt: false, holdSite: held });
     const first = await t.svc.playWithin(EPISODE_REF, {}, 0);
     expect(first.pending).toBe(true);
-    await new Promise((r) => setTimeout(r, 10));
-    // Direct streaming has failed and the site is being asked: still starting, so the daemon is busy.
-    expect(t.svc.starting().map((s) => s.stage)).toEqual(['asking dramacool, which played it last time: no cloud provider or torrent could stream it']);
+    // Direct streaming has failed and the site is being asked: still starting, so the daemon is busy. The play runs
+    // on behind the answer, so wait for that stage itself: a fixed pause was too short on a loaded machine.
+    await vi.waitFor(() =>
+      expect(t.svc.starting().map((s) => s.stage)).toEqual(['asking dramacool, which played it last time: no cloud provider or torrent could stream it']),
+    );
     const joined = await t.svc.playWithin(EPISODE_REF, {}, 0);
     expect(joined.pending).toBe(true);
     expect(t.siteRuns).toHaveLength(1);
     open();
-    await new Promise((r) => setTimeout(r, 10));
+    await vi.waitFor(() => expect(t.svc.starting()).toEqual([]));
     expect(t.siteRuns).toHaveLength(1);
-    expect(t.svc.starting()).toEqual([]);
     const outcome = await t.svc.playWithin(EPISODE_REF, {}, 0);
     expect(outcome.pending).toBe(false);
     expect(!outcome.pending && outcome.result).toMatchObject({ site: 'dramacool', site_url: SITE.siteUrl });
