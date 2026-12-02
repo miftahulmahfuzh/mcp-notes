@@ -42,6 +42,7 @@ import { streamReportRoutes } from './streamReportApi.js';
 import { streamTorrentCuesRoutes } from './streamTorrentCuesApi.js';
 import { streamTorrentRemuxRoutes } from './streamTorrentRemuxApi.js';
 import { knownIdsRoutes } from './knownIdsApi.js';
+import { jiraApiRoutes } from './jiraApi.js';
 import { sessionsApiRoutes } from './sessionsApi.js';
 import type { UnfinishedChecker } from '../sessions/unfinished.js';
 import { staticRoutes } from './static.js';
@@ -153,6 +154,7 @@ export function createApp(deps: AppDeps, options: CreateAppOptions = {}): Hono {
   app.route('/', sessionHookRoutes(deps));
   app.route('/', sessionsApiRoutes(deps, { ...options.sessions, unfinished: options.unfinished }));
   app.route('/', knownIdsRoutes(deps));
+  app.route('/', jiraApiRoutes(deps));
   app.route('/', debugApiRoutes(deps));
   app.route('/', sessionResumeRoutes(deps, { resumer: sessionResume }));
   app.route('/', adversaryApiRoutes(deps, { seer: options.adversarySeer }));

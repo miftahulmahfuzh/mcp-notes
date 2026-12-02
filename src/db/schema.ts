@@ -2097,7 +2097,7 @@ export const reminders = pgTable(
 export type ReminderRow = typeof reminders.$inferSelect
 
 /**
- * The Jira watch (migration 0046, src/jira/*). Written only by JiraWatchRepo (src/jira/repo.ts). `jira_watch_state` is
+ * The Jira watch (migrations 0046 and 0047, src/jira/*). Written only by JiraWatchRepo (src/jira/repo.ts). `jira_watch_state` is
  * one row: `since` is when this machine first watched, and only a ticket Jira created after it ever opens a session.
  * `jira_watch_issues` is one row per ticket a session was opened (or tried) for, so a ticket opens one session, once.
  * Per machine, never on Neon: not in SHARED_IMPORT_TABLES.
@@ -2120,6 +2120,8 @@ export const jiraWatchIssues = pgTable(
     status: text('status').notNull(),
     attempts: integer('attempts').notNull().default(0),
     window: text('window'),
+    /** The Claude Code session opened for the ticket (migration 0047): the id notesd gave it with `--session-id`. */
+    sessionId: text('session_id'),
     lastError: text('last_error'),
     seenAt: timestamp('seen_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
     spawnedAt: timestamp('spawned_at', { withTimezone: true, mode: 'date' }),

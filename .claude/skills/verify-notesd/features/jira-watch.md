@@ -12,5 +12,9 @@ and a fake tmux.
 - No tmux: the ticket waits. A failing window: three tries. Over the daily cap: the rest wait.
 - Off by default; `on` without an address or a checkout refuses to start.
 
+- `GET /api/jira/sessions` and the `/jira-sessions` pane: newest opened first, a session the owner
+  typed into moves to the top, running or closed, links to the ticket and the node.
+
 ## Proof
+`claude plugin test claude/mods/jira-sessions` for the pane.
 `npx vitest run tests/unit/jira` (`tests/unit/jira/watch.test.ts`).

@@ -330,6 +330,13 @@
       "when": 1796201814067,
       "tag": "0046_jira_watch",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1796203852230,
+      "tag": "0047_jira_watch_session",
+      "breakpoints": true
     }
   ]
 }

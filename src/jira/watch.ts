@@ -18,12 +18,12 @@ export interface WatchStore {
   since(now: Date): Promise<Date>;
   known(): Promise<Map<string, { status: 'spawned' | 'failed'; attempts: number }>>;
   spawnedSince(from: Date): Promise<number>;
-  recordSpawned(issue: WatchIssue, window: string, at: Date): Promise<void>;
+  recordSpawned(issue: WatchIssue, opened: { window: string; sessionId: string }, at: Date): Promise<void>;
   recordFailed(issue: WatchIssue, message: string, at: Date): Promise<void>;
 }
 
 /** `no_tmux`: no tmux server to open a window in. The ticket is left unrecorded and tried again at the next pass. */
-export type OpenOutcome = { ok: true; window: string } | { ok: false; reason: 'no_tmux' } | { ok: false; reason: 'failed'; message: string };
+export type OpenOutcome = { ok: true; window: string; sessionId: string } | { ok: false; reason: 'no_tmux' } | { ok: false; reason: 'failed'; message: string };
 
 export interface WatchDeps {
   jira: { me(): Promise<string>; search(jql: string): Promise<WatchIssue[]> };
@@ -86,7 +86,7 @@ export async function runPass(deps: WatchDeps, settings: WatchSettings): Promise
     }
     const outcome = await deps.open(issue.key, ticketPrompt(issue.key, `${settings.baseUrl}/browse/${issue.key}`));
     if (outcome.ok) {
-      await deps.store.recordSpawned(issue, outcome.window, deps.now());
+      await deps.store.recordSpawned(issue, { window: outcome.window, sessionId: outcome.sessionId }, deps.now());
       result.opened.push(issue.key);
       room -= 1;
       deps.log(`[notesd] jira watch: opened a session for ${issue.key} in ${outcome.window}`);

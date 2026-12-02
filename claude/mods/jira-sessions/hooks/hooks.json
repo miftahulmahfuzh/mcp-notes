@@ -1,0 +1,1 @@
+{ "description": "/jira-sessions: the sessions the Jira watch opened, in a side pane", "modules": ["./register.tsx"] }

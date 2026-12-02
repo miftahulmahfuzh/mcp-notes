@@ -375,6 +375,26 @@ What to expect when things are not ready:
 - **A window that will not open** is tried three times and then left; the reason is in
   `jira_watch_issues.last_error`.
 
+### The `/jira-sessions` pane
+
+`claude/mods/jira-sessions` is a Claude Code mod. With it loaded, `/jira-sessions` in any session,
+in any repository, opens a side pane that lists every session the watch opened, running and closed:
+
+- A ticket goes to the top when its session opens, and again each time you type into that
+  session. The watch's own first prompt does not count as typing.
+- Each row has a mark (filled: running, yellow while Claude is working, green while it waits;
+  hollow: closed), the ticket's key as a link to its page on Jira, the session's node id as a link
+  to its node on this page, how long ago it opened or you last typed, and the ticket's summary.
+- A running session has **go to its window**, which switches your tmux client to that session's
+  pane.
+
+The pane refreshes every 15 seconds and after each turn. It asks the daemon
+(`GET /api/jira/sessions`), never Jira, so it also works with the watch turned off and lists what
+was opened before. Load the mod by adding its folder to `CLAUDE_CODE_PLUGIN_DIRS` in
+`~/.claude/settings.json` (folders are separated by `:`), or for one session with
+`claude --plugin-dir ~/mcp-notes/claude/mods/jira-sessions`. Check it with
+`claude plugin validate` and `claude plugin test` on that folder; `npm test` does not run these.
+
 The daemon's log (`journalctl --user -u notesd`) has one line for each session it opens. To make a
 ticket open again, delete its row from `jira_watch_issues`. An older ticket that is only now
 assigned to you does not open a session; start one by hand.
@@ -640,7 +660,8 @@ and records its host.
 | `src/sessions/contextWindow.ts` | Window inference, percent and bands. |
 | `src/sessions/handoff.ts` | The handoff file, its budget and the dry-run estimate. |
 | `src/sessions/resume.ts` | Resume, focus, attach and fresh spawn through tmux. |
-| `src/jira/watch.ts`, `client.ts`, `prompt.ts`, `repo.ts`, `start.ts` | The Jira watch: a pass, the Jira reads, the first prompt, `JiraWatchRepo` (the only writer of `jira_watch_state` and `jira_watch_issues`, migration `0046`), the tmux window. |
+| `src/jira/watch.ts`, `client.ts`, `prompt.ts`, `repo.ts`, `start.ts` | The Jira watch: a pass, the Jira reads, the first prompt, `JiraWatchRepo` (the only writer of `jira_watch_state` and `jira_watch_issues`, migrations `0046` and `0047`), the tmux window. |
+| `src/jira/sessionsView.ts`, `src/http/jiraApi.ts`, `claude/mods/jira-sessions/` | The list of opened sessions, its route, and the `/jira-sessions` pane (its own tsconfig and tests). |
 | `src/sessions/unfinished.ts` | The "unfinished" check through `swarm.py verify`. |
 | `src/sessions/pricing.ts`, `commitLinks.ts`, `repoResolve.ts`, `gitRange.ts` | Cost estimates, commit web links, repo keys, push and merge ranges. |
 | `src/sessions/readModel.ts`, `view.ts` | What the routes and tools read, and the shapes they return. |

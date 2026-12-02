@@ -1,0 +1,16 @@
+{
+  "name": "jira-sessions",
+  "version": "0.1.0",
+  "description": "/jira-sessions opens a side pane listing the Claude Code sessions the mcp-notes Jira watch opened: running or closed, newest first, with links to the ticket and the session's node.",
+  "author": {
+    "name": "miftahulmahfuzh"
+  },
+  "userConfig": {
+    "wallUrl": {
+      "type": "string",
+      "title": "Wall URL",
+      "description": "Base URL of the mcp-notes daemon, without a trailing slash.",
+      "default": "http://localhost:7317"
+    }
+  }
+}

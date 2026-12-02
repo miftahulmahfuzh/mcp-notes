@@ -2,8 +2,10 @@ import { describe, expect, it, vi } from 'vitest';
 import { ConfigError, DEFAULT_JIRA_WATCH_CONFIG, parseJiraWatch } from '../../../src/config.js';
 import { JiraClient, authHeader, loadAuth, parseCredentials, toWatchIssue } from '../../../src/jira/client.js';
 import { ticketPrompt } from '../../../src/jira/prompt.js';
+import { ticketSessions } from '../../../src/jira/sessionsView.js';
 import { openTicketWindow, startJiraWatch } from '../../../src/jira/start.js';
 import { MAX_SPAWN_ATTEMPTS, matches, runPass, startWatcher, type OpenOutcome, type WatchDeps, type WatchIssue, type WatchStore } from '../../../src/jira/watch.js';
+import type { LiveSession } from '../../../src/sessions/registry.js';
 import type { ClaudeWindowDeps } from '../../../src/sessions/resume.js';
 
 const SINCE = new Date('2026-12-02T08:00:00Z');
@@ -38,7 +40,7 @@ function deps(issues: WatchIssue[], store: WatchStore, open?: WatchDeps['open'])
       open ??
       (async (key, prompt) => {
         opened.push({ key, prompt });
-        return { ok: true, window: `work:${opened.length}` };
+        return { ok: true, window: `work:${opened.length}`, sessionId: `sid-${opened.length}` };
       }),
     now: () => NOW,
     log: (l) => lines.push(l),
@@ -120,7 +122,7 @@ describe('runPass', () => {
   it('without a tmux server the ticket is left unrecorded and opens at a later pass', async () => {
     const { store, rows } = memoryStore();
     let tmux = false;
-    const open = vi.fn(async (): Promise<OpenOutcome> => (tmux ? { ok: true, window: 'w:1' } : { ok: false, reason: 'no_tmux' }));
+    const open = vi.fn(async (): Promise<OpenOutcome> => (tmux ? { ok: true, window: 'w:1', sessionId: 'sid' } : { ok: false, reason: 'no_tmux' }));
     const { d } = deps([issue('BUG-1')], store, open);
     expect((await runPass(d, SETTINGS)).waiting).toEqual(['BUG-1']);
     expect(rows.size).toBe(0);
@@ -193,10 +195,10 @@ describe('openTicketWindow', () => {
 
   it('opens a window named after the ticket at the checkout, on the model and mode asked for', async () => {
     const { window, calls } = tmux({ 'list-sessions': '1796200000 work\n', 'new-window': 'work:7 %42\n' });
-    expect(await openTicketWindow(window, opts, 'BUG-2857', 'the prompt')).toEqual({ ok: true, window: 'work:7' });
+    expect(await openTicketWindow(window, opts, 'BUG-2857', 'the prompt', () => 'the-uuid')).toEqual({ ok: true, window: 'work:7', sessionId: 'the-uuid' });
     const argv = calls.find((c) => c[0] === 'new-window')!;
     expect(argv.slice(1, 7)).toEqual(['-t', '=work:', '-c', '/repo', '-n', 'BUG-2857']);
-    expect(argv.slice(-8)).toEqual(['/bin/claude', '--model', 'claude-fable-5-2', '--permission-mode', 'auto', '--name', 'BUG-2857', 'the prompt']);
+    expect(argv.slice(-10)).toEqual(['/bin/claude', '--model', 'claude-fable-5-2', '--permission-mode', 'auto', '--name', 'BUG-2857', '--session-id', 'the-uuid', 'the prompt']);
   });
 
   it('answers no_tmux without a server, and failed when the window cannot be made', async () => {
@@ -275,5 +277,36 @@ describe('Jira client', () => {
   it('a refusal is an error that says only the status', async () => {
     const client = new JiraClient({ baseUrl: 'https://jira.test', auth: async () => 'Basic c2VjcmV0', fetch: async () => ({ ok: false, status: 401, json: async () => ({}) }) });
     await expect(client.me()).rejects.toThrow('Jira answered HTTP 401');
+  });
+});
+
+describe('ticketSessions', () => {
+  const row = (key: string, spawned: string, lastPrompt: string | null, sessionId: string | null = `sid-${key}`) => ({
+    key,
+    summary: `summary of ${key}`,
+    spawnedAt: new Date(spawned),
+    sessionId,
+    nodeId: sessionId === null ? null : 'A0-3G',
+    repo: 'the-repo',
+    lastPromptAt: lastPrompt === null ? null : new Date(lastPrompt),
+  });
+  const live = (sessionId: string, tmux: string | null, status = 'idle') => [sessionId, { sessionId, tmux, status } as LiveSession] as const;
+
+  it('lists newest opened first, and a session the owner typed into moves to the top', () => {
+    const rows = [row('A-1', '2026-12-02T08:00:00Z', null), row('B-2', '2026-12-02T09:00:00Z', null), row('C-3', '2026-12-02T07:00:00Z', '2026-12-02T10:00:00Z')];
+    expect(ticketSessions(rows, new Map(), 'https://jira.test').map((s) => s.key)).toEqual(['C-3', 'B-2', 'A-1']);
+  });
+
+  it('says which are running, with the pane to switch to, and links the ticket', () => {
+    const rows = [row('A-1', '2026-12-02T08:00:00Z', null), row('B-2', '2026-12-02T09:00:00Z', null), row('C-3', '2026-12-02T07:00:00Z', null, null)];
+    const out = ticketSessions(rows, new Map([live('sid-A-1', 'work:@3.%42', 'busy')]), 'https://jira.test');
+    expect(out.find((s) => s.key === 'A-1')).toMatchObject({ state: 'running', status: 'busy', pane: '%42', url: 'https://jira.test/browse/A-1', node_id: 'A0-3G' });
+    expect(out.find((s) => s.key === 'B-2')).toMatchObject({ state: 'closed', status: null, pane: null, last_prompt_at: null });
+    expect(out.find((s) => s.key === 'C-3')).toMatchObject({ state: 'closed', node_id: null });
+  });
+
+  it('a prompt older than the opening does not move it back', () => {
+    const [only] = ticketSessions([row('A-1', '2026-12-02T08:00:00Z', '2026-12-02T07:00:00Z')], new Map(), 'https://jira.test');
+    expect(only!.sort_at).toBe('2026-12-02T08:00:00.000Z');
   });
 });

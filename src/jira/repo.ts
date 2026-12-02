@@ -5,6 +5,16 @@ import type { WatchStore } from './watch.js';
 
 const ERROR_MAX = 500;
 
+export interface TicketSessionRow {
+  key: string;
+  summary: string;
+  spawnedAt: Date;
+  sessionId: string | null;
+  nodeId: string | null;
+  repo: string | null;
+  lastPromptAt: Date | null;
+}
+
 /** The only writer of `jira_watch_state` and `jira_watch_issues`. */
 export class JiraWatchRepo implements WatchStore {
   constructor(private readonly db: Db) {}
@@ -31,14 +41,45 @@ export class JiraWatchRepo implements WatchStore {
     return rows[0]?.n ?? 0;
   }
 
-  async recordSpawned(issue: { key: string; summary: string; created: Date }, window: string, at: Date): Promise<void> {
+  async recordSpawned(issue: { key: string; summary: string; created: Date }, opened: { window: string; sessionId: string }, at: Date): Promise<void> {
+    const { window, sessionId } = opened;
     await this.db
       .insert(jiraWatchIssues)
-      .values({ key: issue.key, summary: issue.summary, issueCreatedAt: issue.created, status: 'spawned', attempts: 1, window, spawnedAt: at, seenAt: at })
+      .values({ key: issue.key, summary: issue.summary, issueCreatedAt: issue.created, status: 'spawned', attempts: 1, window, sessionId, spawnedAt: at, seenAt: at })
       .onConflictDoUpdate({
         target: jiraWatchIssues.key,
-        set: { status: 'spawned', window, spawnedAt: at, lastError: null, attempts: sql`${jiraWatchIssues.attempts} + 1` },
+        set: { status: 'spawned', window, sessionId, spawnedAt: at, lastError: null, attempts: sql`${jiraWatchIssues.attempts} + 1` },
       });
+  }
+
+  /**
+   * Every ticket a session was opened for, with what the session tables know of that session: its node, and when
+   * the owner last typed into it (the newest stored prompt after the first, which is the watch's own).
+   */
+  async sessions(): Promise<TicketSessionRow[]> {
+    const rows = await this.db.execute<{
+      key: string;
+      summary: string;
+      spawned_at: Date | string;
+      session_id: string | null;
+      node_id: string | null;
+      repo: string | null;
+      last_prompt_at: Date | string | null;
+    }>(sql`
+      select i.key, i.summary, i.spawned_at, i.session_id, s.node_id, s.repo,
+             (select max(p.at) from cc_session_prompts p where p.session_id = i.session_id and p.seq > 1) as last_prompt_at
+      from jira_watch_issues i
+      left join cc_sessions s on s.session_id = i.session_id
+      where i.status = 'spawned' and i.spawned_at is not null`);
+    return rows.rows.map((r) => ({
+      key: r.key,
+      summary: r.summary,
+      spawnedAt: new Date(r.spawned_at),
+      sessionId: r.session_id,
+      nodeId: r.node_id,
+      repo: r.repo,
+      lastPromptAt: r.last_prompt_at === null ? null : new Date(r.last_prompt_at),
+    }));
   }
 
   async recordFailed(issue: { key: string; summary: string; created: Date }, message: string, at: Date): Promise<void> {

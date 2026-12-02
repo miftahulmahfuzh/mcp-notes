@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { AppDeps } from '../deps.js';
 import { defaultClaudeWindowDeps, openClaudeWindow, pickTmuxSession, promptArgs, type ClaudeWindowDeps } from '../sessions/resume.js';
 import { JiraClient, defaultCredentialFiles, loadAuth } from './client.js';
@@ -14,7 +15,15 @@ export interface OpenTicketOptions {
  * A new window named after the ticket, in the owner's most recently used tmux session, at the watched checkout. The
  * notes-session hook makes the session a node of that project on /projects like any other; `--name` gives it the key.
  */
-export async function openTicketWindow(window: ClaudeWindowDeps, opts: OpenTicketOptions, key: string, prompt: string): Promise<OpenOutcome> {
+export async function openTicketWindow(
+  window: ClaudeWindowDeps,
+  opts: OpenTicketOptions,
+  key: string,
+  prompt: string,
+  newId: () => string = randomUUID,
+): Promise<OpenOutcome> {
+  // The session's id is chosen here and handed to claude, so the ticket's row names its session from the start.
+  const sessionId = newId();
   try {
     const session = await pickTmuxSession(window);
     if (session === null) return { ok: false, reason: 'no_tmux' };
@@ -25,9 +34,11 @@ export async function openTicketWindow(window: ClaudeWindowDeps, opts: OpenTicke
       opts.permissionMode,
       '--name',
       key,
+      '--session-id',
+      sessionId,
       ...promptArgs(prompt),
     ]);
-    return { ok: true, window: created.window };
+    return { ok: true, window: created.window, sessionId };
   } catch (err) {
     return { ok: false, reason: 'failed', message: err instanceof Error ? err.message : String(err) };
   }

@@ -1,0 +1,1 @@
+ALTER TABLE "jira_watch_issues" ADD COLUMN "session_id" text;
