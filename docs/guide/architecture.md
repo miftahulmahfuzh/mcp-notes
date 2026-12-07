@@ -215,6 +215,51 @@ Until the merge has run, session summaries and reply vectors wait (the copy brin
 and making them twice is paid for twice), and the session graph holds only what this machine
 re-read from its transcripts.
 
+### Carrying the movie data to the other machine
+
+The two laptops no longer share a database, so what one of them learned about films (the titles it
+stored, which torrent played each, what language a torrent's audio is) would be learned again on
+the other. Two commands carry it across by hand, through the hosted database that
+`IMPORT_DATABASE_URL` names (`src/db/moviesTransfer.ts`, `src/cli/moviesTransfer.ts`). Neither runs
+in the daemon.
+
+```sh
+npm run movies:push   # on the machine that has the data
+npm run movies:pull   # on the other one, after git pull and scripts/install.sh
+```
+
+- **The push** reads the tables from one snapshot of the local database and stores them as gzipped
+  lines of JSON in the `movies_transfer` schema of the hosted database. It touches nothing else
+  there. A push replaces the one before only once it is whole.
+- **The pull** reads the last whole push into the `movies_transfer_stage` schema of the local
+  database and merges it in one transaction, with the daemon running (its movie writes wait a few
+  seconds). It refuses a push made at a newer migration than this database has. A push already
+  pulled is skipped; `-- --force` merges it again, which writes nothing twice.
+- `-- --url <postgres url>` names another hosted database on either command.
+
+The pull only adds:
+
+- A title this machine has keeps its TMDB columns, credits and companies; the owner's marks arrive
+  where none is set here (watched, rating, audio language; "interested" and "not interested" as a
+  pair, only where neither is set). A review is a note, which is not carried, so `review_note_id`
+  stays this machine's.
+- The pushed movie ids (`M-23T4`) win, and a local one that collides is issued again.
+- A file of the pushing machine arrives as a row of that host (`available: false` here). A file is
+  the same one by its live path, or by its path and the moment it was first seen. A row of this
+  machine's own files is never brought back. A play arrives once.
+- How a title played on the pushing machine (`movie_title_channels`, `movie_title_methods`,
+  `movie_stream_sources`, `movie_site_titles`) is written under this machine's host where it has
+  no row of its own: the Stream side lists the title and the torrent that played there is asked
+  first here.
+- A torrent's marks (`stream_torrent_marks`) fill what is not known here: its tag languages, what
+  Whisper heard, the owner's blacklist.
+- The play log keeps the pushing machine's host. Of the providers only the ones
+  `/update-cloud-source` added are carried; the seed's come from the code.
+
+Not carried: `stream_caches`, `stream_torrents` and `stream_downloads` (their bytes stay where they
+are), `stream_provider_health` and `stream_trending` (each machine measures its own), and
+everything that is not a movie or stream table.
+
 ## Neon
 
 Neon is only the source of the one-time copy now. What follows describes a daemon whose

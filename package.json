@@ -72,6 +72,8 @@
     "db:check": "drizzle-kit check",
     "embed:backfill": "tsx src/cli/embedBackfill.ts",
     "embed:images:backfill": "tsx src/cli/embedImagesBackfill.ts",
+    "movies:push": "tsx src/cli/moviesTransfer.ts push",
+    "movies:pull": "tsx src/cli/moviesTransfer.ts pull",
     "verify:paste-hook": "node scripts/verify-paste-hook.mjs",
     "verify:prompt-hook": "node scripts/verify-prompt-hook.mjs",
     "docs:gen": "tsx scripts/docs/reference.ts",
