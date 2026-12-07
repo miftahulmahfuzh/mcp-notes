@@ -1,1 +1,1 @@
-{ "description": "/jira-sessions: the sessions the Jira watch opened, in a side pane", "modules": ["./register.tsx"] }
+{ "description": "/jira-sessions: the sessions opened for Jira tickets, in a side pane; /fix-jira-ticket starts one by hand", "modules": ["./register.tsx"] }

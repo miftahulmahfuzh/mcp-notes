@@ -93,13 +93,23 @@ export class JiraClient {
     this.fetch = opts.fetch ?? ((url, init) => fetch(url, init));
   }
 
-  private async get(pathAndQuery: string): Promise<unknown> {
+  private async get(pathAndQuery: string, missing: 'throw' | 'null' = 'throw'): Promise<unknown> {
     const res = await this.fetch(`${this.opts.baseUrl}${pathAndQuery}`, {
       headers: { Authorization: await this.opts.auth(), Accept: 'application/json' },
       signal: AbortSignal.timeout(JIRA_TIMEOUT_MS),
     });
+    if (res.status === 404 && missing === 'null') return null;
     if (!res.ok) throw new Error(`Jira answered HTTP ${res.status}`);
     return res.json();
+  }
+
+  /**
+   * One issue by key, or null when Jira has none the credentials can see (Jira answers 404 for both). For
+   * `/fix-jira-ticket`: a typo must not open a session that would then find nothing to read.
+   */
+  async issue(key: string): Promise<WatchIssue | null> {
+    const raw = await this.get(`/rest/api/2/issue/${encodeURIComponent(key)}?fields=summary,created,assignee,labels,components`, 'null');
+    return raw === null ? null : toWatchIssue(raw);
   }
 
   /** The login name the credentials belong to (`assignee.name` of the owner's tickets). */

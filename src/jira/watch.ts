@@ -1,4 +1,4 @@
-import { ticketPrompt } from './prompt.js';
+import { ticketPrompt, type TicketSource } from './prompt.js';
 
 /** A spawn that keeps failing is left alone after this many tries. */
 export const MAX_SPAWN_ATTEMPTS = 3;
@@ -17,21 +17,46 @@ export interface WatchIssue {
 export interface WatchStore {
   since(now: Date): Promise<Date>;
   known(): Promise<Map<string, { status: 'spawned' | 'failed'; attempts: number }>>;
+  /** True when a session was opened for this ticket, by the watch or by hand. Read again right before opening. */
+  hasSession(key: string): Promise<boolean>;
+  /** Sessions the WATCH opened since `from`: the ones the owner started by hand do not use up its daily cap. */
   spawnedSince(from: Date): Promise<number>;
-  recordSpawned(issue: WatchIssue, opened: { window: string; sessionId: string }, at: Date): Promise<void>;
+  recordSpawned(issue: WatchIssue, opened: { window: string; sessionId: string }, at: Date, source?: TicketSource): Promise<void>;
   recordFailed(issue: WatchIssue, message: string, at: Date): Promise<void>;
 }
 
 /** `no_tmux`: no tmux server to open a window in. The ticket is left unrecorded and tried again at the next pass. */
 export type OpenOutcome = { ok: true; window: string; sessionId: string } | { ok: false; reason: 'no_tmux' } | { ok: false; reason: 'failed'; message: string };
 
+/**
+ * One ticket at a time through "is there a session already? open one, record it". The watch and `/fix-jira-ticket`
+ * share it (ticketGate), so a ticket the owner starts by hand while a pass is running, or twice in a row, still
+ * opens exactly one session. A plain promise chain: this is one process, and a tmux window opens in well under a second.
+ */
+export class TicketGate {
+  private tail: Promise<unknown> = Promise.resolve();
+
+  run<T>(work: () => Promise<T>): Promise<T> {
+    const next = this.tail.then(work, work);
+    this.tail = next.catch(() => undefined);
+    return next;
+  }
+}
+
+/** The gate of this process. Tests pass their own. */
+export const ticketGate = new TicketGate();
+
 export interface WatchDeps {
   jira: { me(): Promise<string>; search(jql: string): Promise<WatchIssue[]> };
   store: WatchStore;
+  /** Default: the process's ticketGate. */
+  gate?: TicketGate;
   /** Opens the ticket's Claude Code window with this first prompt. */
   open(key: string, prompt: string): Promise<OpenOutcome>;
   now(): Date;
   log(line: string): void;
+  /** Run after every pass, whatever it did (start.ts links the tickets' notes here). Its failure is logged, never thrown. */
+  afterPass?(): Promise<void>;
 }
 
 export interface WatchSettings {
@@ -78,15 +103,26 @@ export async function runPass(deps: WatchDeps, settings: WatchSettings): Promise
   const result: PassResult = { candidates: fresh.length, opened: [], failed: [], waiting: [] };
   if (fresh.length === 0) return result;
 
+  const gate = deps.gate ?? ticketGate;
   let room = settings.dailyCap - (await deps.store.spawnedSince(new Date(now.getTime() - DAY_MS)));
   for (const issue of fresh) {
     if (room <= 0) {
       result.waiting.push(issue.key);
       continue;
     }
-    const outcome = await deps.open(issue.key, ticketPrompt(issue.key, `${settings.baseUrl}/browse/${issue.key}`));
+    // `known` was read when the pass began. The owner may have started this ticket by hand since
+    // (/fix-jira-ticket), so it is asked again inside the gate, where no other opener can be mid-way.
+    const outcome = await gate.run(async (): Promise<OpenOutcome | 'has_session'> => {
+      if (await deps.store.hasSession(issue.key)) return 'has_session';
+      const opened = await deps.open(issue.key, ticketPrompt(issue.key, `${settings.baseUrl}/browse/${issue.key}`));
+      if (opened.ok) await deps.store.recordSpawned(issue, { window: opened.window, sessionId: opened.sessionId }, deps.now(), 'watch');
+      return opened;
+    });
+    if (outcome === 'has_session') {
+      deps.log(`[notesd] jira watch: ${issue.key} already has a session (started by hand), skipped`);
+      continue;
+    }
     if (outcome.ok) {
-      await deps.store.recordSpawned(issue, { window: outcome.window, sessionId: outcome.sessionId }, deps.now());
       result.opened.push(issue.key);
       room -= 1;
       deps.log(`[notesd] jira watch: opened a session for ${issue.key} in ${outcome.window}`);
@@ -128,6 +164,8 @@ export function startWatcher(deps: WatchDeps, settings: WatchSettings, pollMs: n
     running = runPass(deps, settings)
       .then((r) => note(r.waiting.length > 0 ? `[notesd] jira watch: ${r.waiting.join(', ')} waiting (no tmux server, or today's cap is used up)` : ''))
       .catch((err: unknown) => note(`[notesd] jira watch: pass failed: ${err instanceof Error ? err.message : String(err)}`))
+      .then(() => deps.afterPass?.())
+      .catch((err: unknown) => deps.log(`[notesd] jira watch: after-pass step failed: ${err instanceof Error ? err.message : String(err)}`))
       .finally(() => {
         running = null;
       });

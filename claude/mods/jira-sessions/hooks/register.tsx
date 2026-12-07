@@ -1,6 +1,8 @@
 /**
- * jira-sessions: `/jira-sessions` opens a side pane listing every Claude Code session the mcp-notes
- * Jira watch opened for a ticket (src/jira/*), running and closed alike.
+ * jira-sessions: `/jira-sessions` opens a side pane listing every Claude Code session opened for a
+ * Jira ticket (src/jira/*), running and closed alike, whether the mcp-notes Jira watch opened it or
+ * you did. `/fix-jira-ticket <KEY or address>` is how you do: it asks the daemon to open the same
+ * session the watch would, for a ticket the watch missed.
  *
  * The pane keeps nothing: the daemon's `GET /api/jira/sessions` is the list, already sorted (a
  * ticket goes to the top when its session opens, and again each time you type into that session),
@@ -26,6 +28,48 @@ export type TicketSession = {
   spawned_at: string
   last_prompt_at: string | null
   sort_at: string
+  /** `manual`: started with /fix-jira-ticket. Absent from a daemon older than that command. */
+  source?: 'watch' | 'manual'
+  note_id?: string | null
+}
+
+/** What `POST /api/jira/sessions` answers, whatever the status. */
+export type StartAnswer = {
+  status?: string
+  error?: string
+  message?: string
+  key?: string
+  window?: string
+  session?: TicketSession | null
+}
+
+/** Only an http(s) address is ever made a link: a daemon with no Jira address configured sends a bare path. */
+export function isWebUrl(url: string | undefined): url is string {
+  return typeof url === 'string' && /^https?:\/\/[^\s/]+/.test(url)
+}
+
+/** Where a session is, in a few words: "node A0-3G, running (idle), opened 5m ago". */
+export function whereOf(s: TicketSession, now: number): string {
+  const node = s.node_id === null ? 'no node yet' : `node ${s.node_id}`
+  const state = s.state === 'running' ? `running${s.status ? ` (${s.status})` : ''}` : 'closed'
+  const by = s.source === 'manual' ? 'started by hand' : 'opened by the watch'
+  return `${node}, ${state}, ${by} ${ago(s.spawned_at, now)} ago`.replace('now ago', 'just now')
+}
+
+/**
+ * What /fix-jira-ticket says, from the daemon's answer alone. Every case names what happened to the
+ * ticket in its first words, because the one that matters most is the one where nothing was started.
+ */
+export function startText(ticket: string, httpStatus: number, answer: StartAnswer, now: number): string {
+  const key = answer.key ?? ticket
+  if (httpStatus === 201 && answer.status === 'opened') {
+    return `Started a session for ${key}${answer.window ? ` in tmux window ${answer.window}` : ''}. It works alone and stops with a report; /jira-sessions lists it.`
+  }
+  if (httpStatus === 409 || answer.error === 'already_started') {
+    const where = answer.session ? ` (${whereOf(answer.session, now)})` : ''
+    return `Nothing was started: ${key} already has a session${where}. /jira-sessions takes you to it.`
+  }
+  return `Nothing was started for ${ticket}: ${answer.message ?? `the notes daemon answered HTTP ${httpStatus}`}`
 }
 
 type Listing = { watching: boolean; sessions: TicketSession[] }
@@ -102,7 +146,42 @@ export const register: Register = (on, options) => {
     } catch (err) {
       // Another plugin owns /jira-sessions in this session.
     }
+    try {
+      await $.command.register({
+        name: 'fix-jira-ticket',
+        description: 'Start the bug-fix session for a Jira ticket by hand, unless one was already opened for it',
+        argumentHint: '<KEY or the ticket address>',
+        // The daemon does the work; no model turn is needed, and it answers while a turn is running too.
+        immediate: true,
+      })
+    } catch (err) {
+      // Another plugin owns /fix-jira-ticket in this session.
+    }
     return next(e)
+  })
+
+  on('command.run', { command: 'fix-jira-ticket' }, async ($, e) => {
+    const ticket = e.args.trim()
+    if (ticket === '') return { text: 'Usage: /fix-jira-ticket <KEY or the ticket address>, for example /fix-jira-ticket ABC-123. Nothing was started.' }
+    let res: { ok: boolean; status: number; text: string }
+    try {
+      res = await $.http.fetch(`${wall}/api/jira/sessions`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ ticket }),
+      })
+    } catch (err) {
+      return { text: `Nothing was started for ${ticket}: the notes daemon did not answer at ${wall}.` }
+    }
+    let answer: StartAnswer = {}
+    try {
+      answer = JSON.parse(res.text) as StartAnswer
+    } catch (err) {
+      // Not JSON: startText falls back to the HTTP status.
+    }
+    // The pane, when it is open, shows the new session (or the one already there) without waiting for its timer.
+    if (isPolling) void refresh($, wall)
+    return { text: startText(ticket, res.status, answer, Date.now()) }
   })
 
   on('command.run', { command: 'jira-sessions' }, async $ => {
@@ -165,13 +244,15 @@ export const register: Register = (on, options) => {
             <Box flexDirection="column" marginTop={1}>
               <Text dimColor={!running}>
                 <Text color={running ? (s.status === 'busy' ? 'yellow' : 'green') : undefined}>{running ? '●' : '○'}</Text>{' '}
-                <Link href={s.url} label={s.key} />{' '}
+                {isWebUrl(s.url) ? <Link href={s.url} label={s.key} /> : <Text bold>{s.key}</Text>}{' '}
                 {s.node_id === null ? <Text dimColor>no node yet</Text> : <Link href={`${wall}/projects?node=${s.node_id}`} label={s.node_id} />}{' '}
                 <Text dimColor>
                   {running ? (s.status ?? 'running') : 'closed'} · {typed ? 'you' : 'opened'} {ago(s.sort_at, now)}
+                  {s.source === 'manual' ? ' · by hand' : ''}
                 </Text>
               </Text>
               <Text dimColor={!running}>{shorten(s.summary)}</Text>
+              {isWebUrl(s.url) ? <Link href={s.url} label="Jira" /> : null}
               {running && isPaneId(s.pane) ? (
                 <Button
                   key={`go:${s.key}`}

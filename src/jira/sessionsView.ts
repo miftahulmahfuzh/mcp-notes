@@ -21,6 +21,10 @@ export interface TicketSession {
   last_prompt_at: string | null;
   /** What the list is sorted by, newest first: the later of the two times above. */
   sort_at: string;
+  /** `watch`: the watch opened it. `manual`: the owner did, with `/fix-jira-ticket`. */
+  source: 'watch' | 'manual';
+  /** The note with the ticket's link that is linked to the session's node; null until the node exists. */
+  note_id: string | null;
 }
 
 function paneOf(tmux: string | null): string | null {
@@ -46,6 +50,8 @@ export function ticketSessions(rows: readonly TicketSessionRow[], live: Readonly
         spawned_at: row.spawnedAt.toISOString(),
         last_prompt_at: row.lastPromptAt === null ? null : row.lastPromptAt.toISOString(),
         sort_at: sortAt.toISOString(),
+        source: row.source,
+        note_id: row.noteId,
       };
     })
     .sort((a, b) => (a.sort_at < b.sort_at ? 1 : a.sort_at > b.sort_at ? -1 : a.key.localeCompare(b.key)));

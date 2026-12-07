@@ -18,13 +18,14 @@ function issue(key: string, over: Partial<WatchIssue> = {}): WatchIssue {
 }
 
 function memoryStore(since: Date | null = SINCE) {
-  const rows = new Map<string, { status: 'spawned' | 'failed'; attempts: number; at: Date | null }>();
+  const rows = new Map<string, { status: 'spawned' | 'failed'; attempts: number; at: Date | null; source?: string }>();
   let first = since;
   const store: WatchStore = {
     since: async (now) => (first ??= now),
     known: async () => new Map([...rows].map(([k, v]) => [k, { status: v.status, attempts: v.attempts }])),
-    spawnedSince: async (from) => [...rows.values()].filter((r) => r.status === 'spawned' && r.at !== null && r.at >= from).length,
-    recordSpawned: async (i, _w, at) => void rows.set(i.key, { status: 'spawned', attempts: (rows.get(i.key)?.attempts ?? 0) + 1, at }),
+    hasSession: async (key) => rows.get(key)?.status === 'spawned',
+    spawnedSince: async (from) => [...rows.values()].filter((r) => r.status === 'spawned' && r.source !== 'manual' && r.at !== null && r.at >= from).length,
+    recordSpawned: async (i, _w, at, source = 'watch') => void rows.set(i.key, { status: 'spawned', attempts: (rows.get(i.key)?.attempts ?? 0) + 1, at, source }),
     recordFailed: async (i) => void rows.set(i.key, { status: 'failed', attempts: (rows.get(i.key)?.attempts ?? 0) + 1, at: null }),
   };
   return { store, rows };
@@ -289,6 +290,8 @@ describe('ticketSessions', () => {
     nodeId: sessionId === null ? null : 'A0-3G',
     repo: 'the-repo',
     lastPromptAt: lastPrompt === null ? null : new Date(lastPrompt),
+    source: 'watch' as const,
+    noteId: null,
   });
   const live = (sessionId: string, tmux: string | null, status = 'idle') => [sessionId, { sessionId, tmux, status } as LiveSession] as const;
 

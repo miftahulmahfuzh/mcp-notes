@@ -354,8 +354,9 @@ A ticket opens a session when all of these hold:
 - It is assigned to you, or `JIRA_WATCH_MATCH` (when set) matches its summary, one of its labels
   or one of its components. Jira is asked with `JIRA_WATCH_JQL` first, so a wider match needs a
   wider query too.
-- No session was opened for it before. One ticket, one session, also after it is reopened or
-  edited.
+- No session was opened for it before, by the watch or by you (see
+  [Start a ticket by hand](#start-a-ticket-by-hand)). One ticket, one session, also after it is
+  reopened or edited.
 
 The session is told to work alone and where to stop. It reads the ticket itself (its first prompt
 carries the key and the address, never the ticket's text, and says that text is a report and not
@@ -375,16 +376,57 @@ What to expect when things are not ready:
 - **A window that will not open** is tried three times and then left; the reason is in
   `jira_watch_issues.last_error`.
 
+### Start a ticket by hand
+
+When the watch missed a ticket (it is older than the watch, not assigned to you, outside
+`JIRA_WATCH_JQL`, or today's cap was used up), start its session yourself, in any Claude Code
+session with the `jira-sessions` mod loaded:
+
+```
+/fix-jira-ticket ABC-123
+/fix-jira-ticket https://jira.example.com/browse/ABC-123
+```
+
+It opens the same session the watch opens: a new tmux window named after the ticket, at
+`JIRA_WATCH_REPO_DIR`, on `JIRA_WATCH_MODEL`, with the same six steps. The command answers at once
+with the window it opened; it does not run a turn in the session you typed it in.
+
+- **One ticket, one session, whoever starts it.** If a session was already opened for the ticket,
+  by the watch or by an earlier `/fix-jira-ticket`, nothing is started and the answer says which
+  session has it (its node, whether it is running, when it opened). The check is made again at the
+  moment of opening, so typing the command twice, or typing it while the watch is in the middle of a
+  pass, still opens one session.
+- **The watch skips it afterwards.** A ticket you started is recorded like one the watch opened. If
+  the watch notices the ticket later, it does not open a second session.
+- **It is your choice, so the watch's limits do not apply.** The ticket may be older than the watch,
+  unassigned and unmatched, and it does not count against `JIRA_WATCH_DAILY_CAP`.
+- It is refused, with nothing started, when Jira has no such ticket that your credentials can see,
+  when the address is on another Jira, when there is no tmux server, or when Jira cannot be reached.
+- It works with `NOTESD_JIRA_WATCH` off, as long as `JIRA_WATCH_BASE_URL` and `JIRA_WATCH_REPO_DIR`
+  are set.
+
+### The ticket's link on the node
+
+Every ticket session's node gets a note with the ticket's address, linked to that node, so the
+ticket is one click away from the graph: the note reads `ABC-123: <summary>`, the address on a
+line of its own, and `#jira`. The daemon writes it once, as soon as the node exists (a session's
+node appears a second or two after its window opens), for sessions the watch opened and ones you
+started alike. It is an ordinary note: edit or delete it like any other. Deleting it does not bring
+it back.
+
 ### The `/jira-sessions` pane
 
 `claude/mods/jira-sessions` is a Claude Code mod. With it loaded, `/jira-sessions` in any session,
-in any repository, opens a side pane that lists every session the watch opened, running and closed:
+in any repository, opens a side pane that lists every session opened for a ticket, by the watch or
+by hand, running and closed:
 
 - A ticket goes to the top when its session opens, and again each time you type into that
   session. The watch's own first prompt does not count as typing.
 - Each row has a mark (filled: running, yellow while Claude is working, green while it waits;
   hollow: closed), the ticket's key as a link to its page on Jira, the session's node id as a link
-  to its node on this page, how long ago it opened or you last typed, and the ticket's summary.
+  to its node on this page, how long ago it opened or you last typed ("by hand" when you started
+  it), and the ticket's summary.
+- Under the summary, **Jira** opens the ticket's page in the browser (the same page as the key).
 - A running session has **go to its window**, which switches your tmux client to that session's
   pane.
 
@@ -397,7 +439,7 @@ was opened before. Load the mod by adding its folder to `CLAUDE_CODE_PLUGIN_DIRS
 
 The daemon's log (`journalctl --user -u notesd`) has one line for each session it opens. To make a
 ticket open again, delete its row from `jira_watch_issues`. An older ticket that is only now
-assigned to you does not open a session; start one by hand.
+assigned to you does not open a session; start it with `/fix-jira-ticket`.
 
 ## Tokens and cost
 

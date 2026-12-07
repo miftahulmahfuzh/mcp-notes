@@ -13,8 +13,15 @@ and a fake tmux.
 - Off by default; `on` without an address or a checkout refuses to start.
 
 - `GET /api/jira/sessions` and the `/jira-sessions` pane: newest opened first, a session the owner
-  typed into moves to the top, running or closed, links to the ticket and the node.
+  typed into moves to the top, running or closed, links to the ticket and the node, and a **Jira**
+  link per row.
+- `/fix-jira-ticket <KEY or address>` (`POST /api/jira/sessions`): the owner starts a ticket by
+  hand. Same session as the watch's. A ticket that already has a session, from the watch or from an
+  earlier start, opens nothing and the answer names that session; the watch skips a ticket started
+  by hand, also when the start lands in the middle of a pass. Not counted against the daily cap.
+- Each ticket session's node gets one note with the ticket's address, linked to it, once the node
+  exists.
 
 ## Proof
 `claude plugin test claude/mods/jira-sessions` for the pane.
-`npx vitest run tests/unit/jira` (`tests/unit/jira/watch.test.ts`).
+`npx vitest run tests/unit/jira` (`watch.test.ts`, `manual.test.ts`, `api.test.ts`).

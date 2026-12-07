@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
 
-import { ago, isPaneId, shorten, wallOf } from '../hooks/register'
+import { ago, isPaneId, isWebUrl, shorten, startText, wallOf, whereOf } from '../hooks/register'
 
 // Made-up tickets only.
 const NOW = Date.now()
@@ -21,11 +21,13 @@ const PANE = {
 
 const RUN = { command: 'jira-sessions', args: '', origin: { kind: 'composer' as const }, presentation: { isFullscreen: true, columns: 160 } }
 
-type World = { fetched: string[]; runs: (readonly string[])[]; toasts: string[] }
+type World = { fetched: string[]; posted: { url: string; body: string }[]; runs: (readonly string[])[]; toasts: string[] }
+type Answer = { ok: boolean; status: number; text: string }
 
-function worldOf(on: On, answer: { ok: boolean; status: number; text: string } | 'down'): World {
-  const world: World = { fetched: [], runs: [], toasts: [] }
-  on('command.register', () => ({ value: { command: 'jira-sessions' } }))
+/** `answer` is what a GET of the list gets; `start` what a POST (a /fix-jira-ticket) gets. */
+function worldOf(on: On, answer: Answer | 'down', start: Answer | 'down' = 'down'): World {
+  const world: World = { fetched: [], posted: [], runs: [], toasts: [] }
+  on('command.register', (_, e) => ({ value: { command: e.name } }))
   on('ui.open', () => ({ value: { isPlaced: true } }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('ui.toast', (_, e) => {
@@ -33,9 +35,12 @@ function worldOf(on: On, answer: { ok: boolean; status: number; text: string } |
     return { value: undefined }
   })
   on('http.fetch', (_, e) => {
-    world.fetched.push(e.url)
-    if (answer === 'down') return { deny: 'connect ECONNREFUSED' }
-    return { value: { ...answer, headers: {} } }
+    const isPost = (e.init?.method ?? 'GET').toUpperCase() === 'POST'
+    if (isPost) world.posted.push({ url: e.url, body: String(e.init?.body ?? '') })
+    else world.fetched.push(e.url)
+    const reply = isPost ? start : answer
+    if (reply === 'down') return { deny: 'connect ECONNREFUSED' }
+    return { value: { ...reply, headers: {} } }
   })
   on('process.run', (_, e) => {
     world.runs.push(e.argv)
@@ -73,6 +78,8 @@ test('/jira-sessions opens the pane and lists the sessions as the daemon sorted 
     // The ticket and the node are links; a session with no node yet says so.
     expect((await ui.find({ type: 'Link', text: 'BUG-2' }))?.props.href).toBe('https://jira.test/browse/BUG-2')
     expect((await ui.find({ type: 'Link', text: 'A0-3G' }))?.props.href).toBe('http://localhost:7317/projects?node=A0-3G')
+    // Every row also has a link that says "Jira", to the same page as its key.
+    expect((await ui.find({ type: 'Link', text: 'Jira' }))?.props.href).toBe('https://jira.test/browse/BUG-2')
     expect(await ui.find({ type: 'Text', text: /no node yet/ })).toBeDefined()
     expect(await ui.find({ type: 'Text', text: /Totals are rounded/ })).toBeDefined()
     // Only the running one can be switched to, and tmux is handed its pane id alone.
@@ -99,5 +106,72 @@ test('a daemon that does not answer is said, not thrown', async ($, on) => {
   expect((await $.command.run(RUN)).text).toBe('Jira sessions: the notes daemon did not answer at http://localhost:7317')
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
   expect(await ui.find({ type: 'Text', text: /Could not read the Jira sessions/ })).toBeDefined()
+  await ui.unmount()
+})
+
+const FIX = { command: 'fix-jira-ticket', origin: { kind: 'composer' as const }, presentation: { isFullscreen: true, columns: 160 } }
+const LIST = { ok: true, status: 200, text: JSON.stringify({ watching: true, sessions: SESSIONS }) }
+
+test('the start helpers', () => {
+  expect(isWebUrl('https://jira.test/browse/BUG-2')).toBe(true)
+  expect(isWebUrl('/browse/BUG-2')).toBe(false)
+  expect(isWebUrl('javascript:alert(1)')).toBe(false)
+  expect(isWebUrl(undefined)).toBe(false)
+  expect(whereOf({ ...SESSIONS[0], source: 'manual' } as never, NOW)).toBe('node A0-3G, running (idle), started by hand 3h ago')
+  expect(whereOf(SESSIONS[1] as never, NOW)).toBe('no node yet, closed, opened by the watch 2d ago')
+  expect(startText('bug-9', 201, { status: 'opened', key: 'BUG-9', window: 'work:4' }, NOW)).toBe(
+    'Started a session for BUG-9 in tmux window work:4. It works alone and stops with a report; /jira-sessions lists it.',
+  )
+  expect(startText('BUG-9', 404, { error: 'unknown_ticket', message: 'Jira has no such ticket that these credentials can see.' }, NOW)).toBe(
+    'Nothing was started for BUG-9: Jira has no such ticket that these credentials can see.',
+  )
+  expect(startText('BUG-9', 500, {}, NOW)).toBe('Nothing was started for BUG-9: the notes daemon answered HTTP 500')
+})
+
+test('/fix-jira-ticket asks the daemon to start the ticket and says where it opened', async ($, on) => {
+  const world = worldOf(on, LIST, { ok: true, status: 201, text: JSON.stringify({ status: 'opened', key: 'BUG-9', window: 'work:4', session: null }) })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+
+  const said = await $.command.run({ ...FIX, args: '  https://jira.test/browse/BUG-9 ' })
+  expect(said.text).toBe('Started a session for BUG-9 in tmux window work:4. It works alone and stops with a report; /jira-sessions lists it.')
+  // The address goes to the daemon as typed; the daemon, not the mod, decides what ticket it names.
+  expect(world.posted).toEqual([{ url: 'http://localhost:7317/api/jira/sessions', body: JSON.stringify({ ticket: 'https://jira.test/browse/BUG-9' }) }])
+})
+
+test('/fix-jira-ticket on a ticket that already has a session stops and says which session', async ($, on) => {
+  const existing = { ...SESSIONS[0], source: 'watch' }
+  const world = worldOf(on, LIST, {
+    ok: false,
+    status: 409,
+    text: JSON.stringify({ error: 'already_started', message: 'BUG-2 already has a session. Nothing was started.', key: 'BUG-2', session: existing }),
+  })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+
+  const said = await $.command.run({ ...FIX, args: 'bug-2' })
+  expect(said.text).toBe('Nothing was started: BUG-2 already has a session (node A0-3G, running (idle), opened by the watch 3h ago). /jira-sessions takes you to it.')
+  expect(world.posted).toHaveLength(1)
+  // It ends there: no process is run and nothing else is asked of the daemon.
+  expect(world.runs).toEqual([])
+  expect(world.fetched).toEqual([])
+})
+
+test('/fix-jira-ticket without a ticket, or without a daemon, starts nothing and says so', async ($, on) => {
+  const world = worldOf(on, LIST, 'down')
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+
+  expect((await $.command.run({ ...FIX, args: '   ' })).text).toContain('Nothing was started.')
+  expect(world.posted).toEqual([])
+  expect((await $.command.run({ ...FIX, args: 'BUG-9' })).text).toBe('Nothing was started for BUG-9: the notes daemon did not answer at http://localhost:7317.')
+})
+
+test('a session started by hand is marked in the pane, and a list without a Jira address has no Jira link', async ($, on) => {
+  const sessions = [{ ...SESSIONS[0], url: '/browse/BUG-2', source: 'manual' }]
+  worldOf(on, { ok: true, status: 200, text: JSON.stringify({ watching: false, sessions }) })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await $.command.run(RUN)
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect(await ui.find({ type: 'Text', text: /by hand/ })).toBeDefined()
+  expect(await ui.find({ type: 'Link', text: 'Jira' })).toBeUndefined()
+  expect(await ui.find({ type: 'Link', text: 'BUG-2' })).toBeUndefined()
   await ui.unmount()
 })

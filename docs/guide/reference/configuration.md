@@ -79,7 +79,7 @@ The watch is described in [sessions.md](../sessions.md#a-session-for-every-new-j
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `NOTESD_JIRA_WATCH` | off | `on` watches Jira and opens a Claude Code session in tmux for each new matching ticket. Needs the next two. Anything a test or the throwaway daemon starts keeps it off. |
+| `NOTESD_JIRA_WATCH` | off | `on` watches Jira and opens a Claude Code session in tmux for each new matching ticket. Needs the next two. Anything a test or the throwaway daemon starts keeps it off. With it off, `/fix-jira-ticket` still starts a ticket you name when the next two are set. |
 | `JIRA_WATCH_BASE_URL` | none | The Jira address, such as `https://jira.example.com`. Jira Server or Data Center (REST `api/2`). |
 | `JIRA_WATCH_REPO_DIR` | none | Absolute path of the checkout a ticket's session starts in. Its project on `/projects` is where the sessions show. |
 | `JIRA_WATCH_JQL` | unresolved bugs of the last 30 days that are assigned to you | The candidates Jira is asked for at each pass. `ORDER BY created DESC` is added. Keep a `created >=` bound: at most 500 candidates are read. |
@@ -88,7 +88,7 @@ The watch is described in [sessions.md](../sessions.md#a-session-for-every-new-j
 | `JIRA_WATCH_MODEL` | `claude-fable-5-2` | The model of a ticket's session. |
 | `JIRA_WATCH_PERMISSION_MODE` | `auto` | Claude Code's permission mode for a ticket's session. `auto` keeps the permission classifier between a ticket's text and the shell. |
 | `JIRA_WATCH_POLL_MS` | `120000` | Pause between passes, at least 30000. |
-| `JIRA_WATCH_DAILY_CAP` | `5` | Sessions opened in any 24 hours. Tickets over the cap wait and open later. |
+| `JIRA_WATCH_DAILY_CAP` | `5` | Sessions the watch opens in any 24 hours. Tickets over the cap wait and open later. A session you start with `/fix-jira-ticket` does not count. |
 
 ## Seer Adversarial
 

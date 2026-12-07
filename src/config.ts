@@ -891,9 +891,22 @@ export function parseAdversary(env: Record<string, string | undefined>): Adversa
  */
 export function parseJiraWatch(env: Record<string, string | undefined>): JiraWatchConfig {
   const raw = env.NOTESD_JIRA_WATCH?.trim() ?? ''
-  if (raw === '' || !parseSwitch('NOTESD_JIRA_WATCH', raw)) return DEFAULT_JIRA_WATCH_CONFIG
+  const enabled = raw !== '' && parseSwitch('NOTESD_JIRA_WATCH', raw)
   const baseUrl = parseHttpBase('JIRA_WATCH_BASE_URL', env.JIRA_WATCH_BASE_URL, '')
   const repoDir = parseOptionalAbsolutePath('JIRA_WATCH_REPO_DIR', env.JIRA_WATCH_REPO_DIR)
+  if (!enabled) {
+    // Off: the daemon opens nothing on its own. The address, the checkout and the session's settings are still
+    // read, because `/fix-jira-ticket` (a start the owner asks for) and the pane's ticket links need them.
+    const mode = env.JIRA_WATCH_PERMISSION_MODE?.trim() || DEFAULT_JIRA_WATCH_PERMISSION_MODE
+    return {
+      ...DEFAULT_JIRA_WATCH_CONFIG,
+      baseUrl,
+      repoDir: repoDir ?? '',
+      credentialsFile: parseOptionalAbsolutePath('JIRA_WATCH_CREDENTIALS_FILE', env.JIRA_WATCH_CREDENTIALS_FILE),
+      model: parseModel('JIRA_WATCH_MODEL', env.JIRA_WATCH_MODEL, DEFAULT_JIRA_WATCH_MODEL),
+      permissionMode: (JIRA_WATCH_PERMISSION_MODES as readonly string[]).includes(mode) ? mode : DEFAULT_JIRA_WATCH_PERMISSION_MODE,
+    }
+  }
   if (baseUrl === '' || repoDir === null) {
     throw new ConfigError('NOTESD_JIRA_WATCH=on needs JIRA_WATCH_BASE_URL and JIRA_WATCH_REPO_DIR')
   }

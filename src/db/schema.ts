@@ -2097,9 +2097,10 @@ export const reminders = pgTable(
 export type ReminderRow = typeof reminders.$inferSelect
 
 /**
- * The Jira watch (migrations 0046 and 0047, src/jira/*). Written only by JiraWatchRepo (src/jira/repo.ts). `jira_watch_state` is
+ * The Jira watch (migrations 0046 to 0048, src/jira/*). Written only by JiraWatchRepo (src/jira/repo.ts). `jira_watch_state` is
  * one row: `since` is when this machine first watched, and only a ticket Jira created after it ever opens a session.
- * `jira_watch_issues` is one row per ticket a session was opened (or tried) for, so a ticket opens one session, once.
+ * `jira_watch_issues` is one row per ticket a session was opened (or tried) for, so a ticket opens one session, once,
+ * whoever opened it: the watch (`source` 'watch') or the owner with `/fix-jira-ticket` (`source` 'manual').
  * Per machine, never on Neon: not in SHARED_IMPORT_TABLES.
  */
 export const jiraWatchState = pgTable(
@@ -2122,6 +2123,10 @@ export const jiraWatchIssues = pgTable(
     window: text('window'),
     /** The Claude Code session opened for the ticket (migration 0047): the id notesd gave it with `--session-id`. */
     sessionId: text('session_id'),
+    /** Who opened the session (migration 0048): the watch, or the owner by hand. Only the watch's count against its daily cap. */
+    source: text('source').notNull().default('watch'),
+    /** The note holding the ticket's link that was linked to the session's node (migration 0048); null until that node exists. */
+    noteId: text('note_id'),
     lastError: text('last_error'),
     seenAt: timestamp('seen_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
     spawnedAt: timestamp('spawned_at', { withTimezone: true, mode: 'date' }),
@@ -2129,6 +2134,7 @@ export const jiraWatchIssues = pgTable(
   (t) => [
     check('jira_watch_issues_key_check', sql`length(${t.key}) between 1 and 64`),
     check('jira_watch_issues_status_check', sql`${t.status} in ('spawned', 'failed')`),
+    check('jira_watch_issues_source_check', sql`${t.source} in ('watch', 'manual')`),
     index('jira_watch_issues_spawned_idx').on(t.spawnedAt),
   ],
 )

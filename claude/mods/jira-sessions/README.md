@@ -1,10 +1,15 @@
 # jira-sessions
 
-`/jira-sessions` opens a side pane listing the Claude Code sessions the mcp-notes Jira watch opened
-for tickets: running or closed, newest first, each with a link to the ticket and to the session's
-node on the wall, and a button that switches tmux to a running session.
+`/jira-sessions` opens a side pane listing the Claude Code sessions opened for Jira tickets, by the
+mcp-notes Jira watch or by hand: running or closed, newest first, each with a link to the ticket and
+to the session's node on the wall, and a button that switches tmux to a running session.
 
-How it behaves is in [the sessions guide](../../../docs/guide/sessions.md#the-jira-sessions-pane).
+`/fix-jira-ticket <KEY or the ticket address>` starts a ticket's session by hand, the same one the
+watch opens. If the ticket already has a session, nothing is started and the answer says which.
+
+How they behave is in the sessions guide:
+[the pane](../../../docs/guide/sessions.md#the-jira-sessions-pane),
+[starting by hand](../../../docs/guide/sessions.md#start-a-ticket-by-hand).
 
 ```sh
 claude plugin validate claude/mods/jira-sessions
