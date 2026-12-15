@@ -6,19 +6,19 @@
   "phases": [
     {
       "card": null,
-      "commit": null,
+      "commit": "bec30e0",
       "depends_on": [],
       "difficulty": "HARD",
       "n": 1,
-      "note": null,
+      "note": "soak Chrome (notesd-soak-chrome, 9334), open --screen soak, soak-proof on branch phase-1-soak-screen; cdp.ps1 soak start differs from plan Step 4 per R1.1: --no-startup-window + one background window per tab via Target.createTarget, SetWindowPos not SetWindowPlacement (plan's code took the foreground; phase 6 guide must say so); proof: verified-after-fix .workflows/plan/soak-screen/phase-1-proof.json (ratio 0.996, visible, off-screen, foreground unchanged)",
       "package": "claude/streaming",
       "plan": ".workflows/plan/soak-screen/phase-1.md",
-      "reported_at": null,
+      "reported_at": "2026-12-15T15:18:45+07:00",
       "satisfies": [
         "R1"
       ],
-      "status": "spawned",
-      "task_id": null,
+      "status": "done",
+      "task_id": "P1-NOTES-SK01",
       "title": "The soak Chrome"
     },
     {
@@ -127,6 +127,6 @@
   "plan": "/home/miftah/mcp-notes/.workflows/orchestration/soak-screen/PLAN.md",
   "repo": "/home/miftah/mcp-notes",
   "slug": "soak-screen",
-  "updated": "2026-12-15T15:14:49+07:00",
+  "updated": "2026-12-15T15:18:45+07:00",
   "worktree": "/home/miftah/.worktrees/mcp-notes/soak-screen"
 }

@@ -156,7 +156,7 @@ The `/analyze` arguments, verbatim:
 |---|-------|-----------|---------|-------|-----------|------------|------|--------|------|
 | 1 | The soak Chrome | R1 | `claude/streaming` | 8 | — | HARD | `.workflows/plan/soak-screen/phase-1.md` | P1-NOTES-SK01 | — |
 | 2 | Play log marks: soak, shared line, yielded (complete) | R2, R5 | `src/directStream/playLog`, `src/db` | 25 | — | NORMAL | `.workflows/plan/soak-screen/phase-2.md` | P1-NOTES-SK02 | — |
-| 3 | The soak play target, kept off the screen | R1, R2, R3, R6 | `src/directStream`, `src/http`, `src/movies`, `web/src/stream` | 21 | 2 | HARD | `.workflows/plan/soak-screen/phase-3.md` | — | — |
+| 3 | The soak play target, kept off the screen | R1, R2, R3, R6 | `src/directStream`, `src/http`, `src/movies`, `web/src/stream` | 21 | 2 | HARD | `.workflows/plan/soak-screen/phase-3.md` | P1-NOTES-SK03 | — |
 | 4 | The owner's play goes first | R3 | `src/directStream` | 17 | 3 | NORMAL | `.workflows/plan/soak-screen/phase-4.md` | — | — |
 | 5 | Screen guard: WARP freeze and line yield | R4, R5 | `src/directStream`, `src/http`, `web/src/stream` | 20 | 2, 3, 4 | HARD | `.workflows/plan/soak-screen/phase-5.md` | — | — |
 | 6 | Driver, guide, rules and the verify map | R6 | `docs`, `.claude/skills/verify-notesd`, soak driver | 6 | 1, 3, 5 | NORMAL | `.workflows/plan/soak-screen/phase-6.md` | — | — |
