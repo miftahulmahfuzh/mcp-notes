@@ -1,0 +1,60 @@
+{
+  "at": "2026-12-15T15:14:29+07:00",
+  "what": "soak-proof: window throttling of the soak Chrome measured with a local clip (no torrent)",
+  "open": {
+    "ok": true,
+    "url": "http://localhost:7317/",
+    "screen": "soak",
+    "fullscreen": false,
+    "started": null
+  },
+  "before": {
+    "virtual_screen": null,
+    "soak_rect": null,
+    "soak_iconic": null,
+    "soak_cmdline": null,
+    "soak_pid": null,
+    "foreground_pid": 24816
+  },
+  "after": {
+    "virtual_screen": {
+      "left": 0,
+      "right": 1440,
+      "bottom": 900,
+      "top": 0
+    },
+    "soak_rect": {
+      "left": 3440,
+      "right": 4720,
+      "bottom": 720,
+      "top": 0
+    },
+    "soak_iconic": false,
+    "soak_cmdline": "\"C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe\" --remote-debugging-port=9334 --user-data-dir=\"C:\\Users\\mahfu\\AppData\\Local\\notesd-soak-chrome\" --no-first-run --no-default-browser-check --start-minimized --no-startup-window --mute-audio --autoplay-policy=no-user-gesture-required --disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows --disable-background-media-suspend --disable-features=CalculateNativeWinOcclusion ",
+    "soak_pid": 7548,
+    "foreground_pid": 24816
+  },
+  "proof": {
+    "ok": true,
+    "passed": true,
+    "seconds": 60,
+    "played_ratio": 0.996,
+    "played_s": 62.231,
+    "wall_s": 62.51,
+    "loops": 3,
+    "stalls": 3,
+    "dropped_frames": 0,
+    "hidden": {
+      "visibility_state": "visible",
+      "focused": false,
+      "off_screen": true,
+      "minimized": false,
+      "window": {
+        "x": 3440,
+        "y": 0,
+        "width": 1280,
+        "height": 720
+      }
+    }
+  }
+}

@@ -154,7 +154,7 @@ The `/analyze` arguments, verbatim:
 
 | # | Title | Satisfies | Package | Files | Depends on | Difficulty | Plan | TaskID | Card |
 |---|-------|-----------|---------|-------|-----------|------------|------|--------|------|
-| 1 | The soak Chrome | R1 | `claude/streaming` | 8 | — | HARD | `.workflows/plan/soak-screen/phase-1.md` | — | — |
+| 1 | The soak Chrome | R1 | `claude/streaming` | 8 | — | HARD | `.workflows/plan/soak-screen/phase-1.md` | P1-NOTES-SK01 | — |
 | 2 | Play log marks: soak, shared line, yielded | R2, R5 | `src/directStream/playLog`, `src/db` | 25 | — | NORMAL | `.workflows/plan/soak-screen/phase-2.md` | — | — |
 | 3 | The soak play target, kept off the screen | R1, R2, R3, R6 | `src/directStream`, `src/http`, `src/movies`, `web/src/stream` | 21 | 2 | HARD | `.workflows/plan/soak-screen/phase-3.md` | — | — |
 | 4 | The owner's play goes first | R3 | `src/directStream` | 17 | 3 | NORMAL | `.workflows/plan/soak-screen/phase-4.md` | — | — |

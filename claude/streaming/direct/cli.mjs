@@ -4,7 +4,12 @@
 // Usage:
 //   cli.mjs resolve <movie|tv> <tmdbId> [season episode] [--only <name>] [--skip <name,name>] [--providers <file>] [--health <file>] [--deadline-s <n>] [--audio-lang <code>]
 //   cli.mjs providers [--providers <file>] [--health <file>]
-//   cli.mjs open <http://localhost:<port>/...> [--fullscreen]
+//   cli.mjs open <http://localhost:<port>/...> [--fullscreen | --screen soak]
+//                                  --screen soak: in the soak Chrome (its own profile and port, muted, beside
+//                                  the screen), never shown, focused or full screen, and never the streaming Chrome
+//   cli.mjs soak-proof [--seconds <n>]
+//                                  play a local clip in the soak Chrome's off-screen window for n s (default 60)
+//                                  and report the media time played against the wall time; exit 0 at 95 % or more
 //   cli.mjs templates <site url> [--watch <film page>] [--episode <episode page>] [--no-chrome] [--from-tab]
 //                                  read a site's provider templates: its scripts with plain requests,
 //                                  and when they hold none, the frames a watch page loads in the streaming Chrome
@@ -28,6 +33,7 @@ import { normalizeLang } from './lang.mjs';
 import { resolveTitle } from './resolve.mjs';
 import { sniffEmbed } from './sniff.mjs';
 import { templatesCommand } from './templates.mjs';
+import { DEFAULT_PROOF_SECONDS, MIN_PROOF_SECONDS, runSoakProof } from './soakProof.mjs';
 
 /** Both steps of `gate` together, when the caller gives no --deadline-s. */
 export const DEFAULT_DEADLINE_S = 40;
@@ -36,7 +42,7 @@ export const SEED_PATH = path.join(path.dirname(fileURLToPath(import.meta.url)),
 /** The anime embeds (keyed by AniList id), tried for a resolve that carries --anime. The daemon loads both files into its registry. */
 export const ANIME_SEED_PATH = path.join(path.dirname(fileURLToPath(import.meta.url)), 'anime.seed.json');
 export const USAGE =
-  'resolve <movie|tv> <tmdbId> [season episode] [--only <name>] [--skip <name,name>] [--first <name>] [--providers <file>] [--health <file>] [--deadline-s <n>] [--audio-lang <code>] [--anime <AniList id>:<episode>] | providers [--providers <file>] [--health <file>] | open <http://localhost:<port>/...> [--fullscreen] | templates <site url> [--watch <film page>] [--episode <episode page>] [--no-chrome] [--from-tab] | gate <site url> [--deadline-s <n>]';
+  'resolve <movie|tv> <tmdbId> [season episode] [--only <name>] [--skip <name,name>] [--first <name>] [--providers <file>] [--health <file>] [--deadline-s <n>] [--audio-lang <code>] [--anime <AniList id>:<episode>] | providers [--providers <file>] [--health <file>] | open <http://localhost:<port>/...> [--fullscreen | --screen soak] | templates <site url> [--watch <film page>] [--episode <episode page>] [--no-chrome] [--from-tab] | gate <site url> [--deadline-s <n>] | soak-proof [--seconds <n>]';
 
 /**
  * Evaluated in the player page after `open --fullscreen`: phase 4's page exposes
@@ -59,7 +65,7 @@ export class InputError extends Error {
   }
 }
 
-const VALUE_FLAGS = new Set(['--only', '--skip', '--first', '--providers', '--health', '--deadline-s', '--audio-lang', '--anime', '--watch', '--episode']);
+const VALUE_FLAGS = new Set(['--only', '--skip', '--first', '--providers', '--health', '--deadline-s', '--audio-lang', '--anime', '--watch', '--episode', '--screen', '--seconds']);
 const SWITCH_FLAGS = new Set(['--fullscreen', '--no-chrome', '--from-tab']);
 const WHOLE = /^\d+$/;
 const DAEMON_HOSTS = new Set(['localhost', '127.0.0.1']);
@@ -142,10 +148,20 @@ export function parseArgs(argv) {
       allow(['providers', 'health']);
       if (rest.length > 0) throw new InputError('usage', 'providers takes no arguments');
       return { command, providersFile: flags.providers ?? null, healthFile: flags.health ?? null };
-    case 'open':
-      allow(['fullscreen']);
+    case 'open': {
+      allow(['fullscreen', 'screen']);
       if (rest.length !== 1) throw new InputError('usage', 'open takes one address');
-      return { command, url: parseDaemonUrl(rest[0]), fullscreen: flags.fullscreen === true };
+      if (flags.screen !== undefined && flags.screen !== 'soak') throw new InputError('usage', '--screen is soak');
+      if (flags.screen === 'soak' && flags.fullscreen === true) throw new InputError('usage', 'the soak screen is never full screen');
+      return { command, url: parseDaemonUrl(rest[0]), fullscreen: flags.fullscreen === true, ...(flags.screen === 'soak' ? { screen: 'soak' } : {}) };
+    }
+    case 'soak-proof': {
+      allow(['seconds']);
+      if (rest.length > 0) throw new InputError('usage', 'soak-proof takes no arguments');
+      const seconds = flags.seconds === undefined ? DEFAULT_PROOF_SECONDS : wholeNumber(flags.seconds, MIN_PROOF_SECONDS);
+      if (seconds === null) throw new InputError('usage', `--seconds is a whole number of seconds, ${MIN_PROOF_SECONDS} or more`);
+      return { command, seconds };
+    }
     case 'templates':
       allow(['watch', 'episode', 'no-chrome', 'from-tab']);
       // templatesCommand checks the addresses itself (usage, bad_url) and answers in its own shape.
@@ -279,9 +295,11 @@ export function wantsStart(url, fullscreen) {
  * own full screen, so a double click, F or Esc works from the first play, while a window made
  * full screen as F11 does can only be left with F11. The window is made full screen only when the
  * page will not start (`muted=1`) or did not get the screen.
+ * With `screen: 'soak'` the page opens in the soak Chrome instead (openInSoakChrome).
  * `evaluate` and `wait` are test seams (evaluateInChrome and sleep in use).
  */
-export async function openInChrome(url, { fullscreen }, { evaluate = evaluateInChrome, wait = sleep } = {}) {
+export async function openInChrome(url, { fullscreen, screen = 'main' }, { evaluate = evaluateInChrome, wait = sleep } = {}) {
+  if (screen === 'soak') return openInSoakChrome(url, { evaluate, wait });
   const target = new URL(url);
   const where = `${target.pathname}${target.search}${target.hash}`;
   const starts = wantsStart(url, fullscreen);
@@ -318,6 +336,30 @@ export async function openInChrome(url, { fullscreen }, { evaluate = evaluateInC
     }
   }
   return { ok: true, url, fullscreen, started };
+}
+
+/**
+ * Opens a daemon page in the soak Chrome (SOAK_PROFILE on SOAK_PORT; cdp.ps1 -Soak starts it muted,
+ * beside the screen). One evaluation with { screen: 'soak' } and nothing else: no window is shown,
+ * focused or made full screen, no tab is closed, start() is never called (the page plays muted on
+ * its own, Chrome's --mute-audio silences it), and nothing goes to the streaming Chrome. The whole
+ * address is assigned, not only its path: cdp.ps1 picks a tab by host, and the soak Chrome's tab on
+ * that host may be on another port. Never throws.
+ */
+async function openInSoakChrome(url, { evaluate, wait }) {
+  const target = new URL(url);
+  const go = () => evaluate(target.origin, `location.assign(${JSON.stringify(target.href)}); 'ok'`, { screen: 'soak' });
+  try {
+    // A Chrome that is just closing still answers its port and then drops the call: once more.
+    await go().catch(async (err) => {
+      if (!(err instanceof ChromeError)) throw err;
+      await wait(2500);
+      return go();
+    });
+  } catch (err) {
+    return { ok: false, url, error: err instanceof ChromeError ? err.code : 'open_failed', detail: String(err?.message ?? err) };
+  }
+  return { ok: true, url, screen: 'soak', fullscreen: false, started: null };
 }
 
 /** Evaluated in the gated tab: whether the challenge is gone, read the same way torrent/cli.mjs's gate does. */
@@ -363,13 +405,13 @@ function readInput(readText, file, code) {
 
 /** Runs one command and prints one JSON object. Returns the exit code. Everything is injectable. */
 export async function main(argv, io = {}) {
-  const { sniff = sniffEmbed, ask = askInTab, gate = clearGate, open = openInChrome, readText = (file) => readFileSync(file, 'utf8'), print = printJson } = io;
+  const { sniff = sniffEmbed, ask = askInTab, gate = clearGate, open = openInChrome, proof = runSoakProof, readText = (file) => readFileSync(file, 'utf8'), print = printJson } = io;
   let args;
   let providers = [];
   let health = {};
   try {
     args = parseArgs(argv);
-    if (args.command !== 'open' && args.command !== 'templates' && args.command !== 'gate') {
+    if (args.command !== 'open' && args.command !== 'templates' && args.command !== 'gate' && args.command !== 'soak-proof') {
       providers = readProviders(readInput(readText, args.providersFile ?? SEED_PATH, 'bad_providers'));
       // Run by hand without --providers: the anime embeds come from their own seed.
       if (args.providersFile === null && args.command === 'resolve' && args.ref.anime !== null) {
@@ -398,12 +440,18 @@ export async function main(argv, io = {}) {
       return 1;
     }
   }
+  if (args.command === 'soak-proof') {
+    const result = await proof(args.seconds);
+    print(result);
+    return result.ok && result.passed ? 0 : 1;
+  }
   if (args.command === 'providers') {
     print({ ok: true, providers: orderProviders(providers, health).map((p) => ({ ...p, health: Object.hasOwn(health, p.name) ? health[p.name] : null })) });
     return 0;
   }
   if (args.command === 'open') {
-    const result = await open(args.url, { fullscreen: args.fullscreen });
+    // The soak screen is named only when asked, so a streaming open hands `open` exactly what it always did.
+    const result = await open(args.url, args.screen === 'soak' ? { fullscreen: false, screen: 'soak' } : { fullscreen: args.fullscreen });
     print(result);
     return result.ok ? 0 : 1;
   }
