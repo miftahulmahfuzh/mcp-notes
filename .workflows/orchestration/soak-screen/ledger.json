@@ -82,7 +82,7 @@
     },
     {
       "card": null,
-      "commit": null,
+      "commit": "25a664b",
       "depends_on": [
         2,
         3,
@@ -90,16 +90,16 @@
       ],
       "difficulty": "HARD",
       "n": 5,
-      "note": null,
+      "note": "screen guard: WARP frozen for soak asks + line yield + shared_line + buffer_s; decisions: R5.2 test awaits the release (hands.letGo is behind the caller); J7 owner title 550\u2192467905 (550 unknown to the fake TMDB under --torrent) \u2014 phase 6's feature map/soak.sh must use 467905; streamExtras.test.ts fixture gained screenWatch:null; proof: verified-after-fix /home/miftah/.local/state/notesd-verify/1215-155252-467523/evidence",
       "package": "src/directStream`, `src/http`, `web/src/stream",
       "plan": ".workflows/plan/soak-screen/phase-5.md",
-      "reported_at": null,
+      "reported_at": "2026-12-15T15:55:55+07:00",
       "satisfies": [
         "R4",
         "R5"
       ],
-      "status": "spawned",
-      "task_id": null,
+      "status": "done",
+      "task_id": "P1-NOTES-SK05",
       "title": "Screen guard: WARP freeze and line yield"
     },
     {
@@ -119,7 +119,7 @@
       "satisfies": [
         "R6"
       ],
-      "status": "pending",
+      "status": "spawned",
       "task_id": null,
       "title": "Driver, guide, rules and the verify map"
     }
@@ -127,6 +127,6 @@
   "plan": "/home/miftah/mcp-notes/.workflows/orchestration/soak-screen/PLAN.md",
   "repo": "/home/miftah/mcp-notes",
   "slug": "soak-screen",
-  "updated": "2026-12-15T15:41:31+07:00",
+  "updated": "2026-12-15T15:56:08+07:00",
   "worktree": "/home/miftah/.worktrees/mcp-notes/soak-screen"
 }
