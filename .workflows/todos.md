@@ -2,12 +2,12 @@
 
 **Package Path**: `.`
 **Package Code**: NOTES
-**Last Updated**: 2026-11-27
-**Total Active Tasks**: 0
+**Last Updated**: 2026-12-15
+**Total Active Tasks**: 1
 
 ## Quick Stats
 - P0 Critical: 0
-- P1 High: 0
+- P1 High: 1
 - P2 Medium: 0
 - P3 Low: 0
 - P4 Backlog: 0
@@ -21,6 +21,34 @@
 ### [P0] Critical
 
 ### [P1] High
+- [x] **P1-NOTES-SK01** Phase 1: The soak Chrome
+  - **Difficulty**: HARD
+  - **Type**: Feature
+  - **Context**: Owns `claude/streaming/cdp.ps1` (`-ProfileName`, `-Soak`, the existing `-Port`), `claude/streaming/chrome.mjs` (`screen: 'soak'`, `SOAK_PROFILE`, `SOAK_PORT`, `cdpArgs`), `claude/streaming/direct/cli.mjs` (`open --screen soak`, `soak-proof`), a local proof page, clip and `soakProof.mjs` under `claude/streaming/direct/`, their unit tests (`tests/unit/scripts/soakChrome.test.ts`), and the real proof run on this machine with its numbers recorded in `.workflows/plan/soak-screen/phase-1-proof.json` (contract C1). Exit: `open --screen soak` drives only the soak Chrome (asserted through the `evaluate` seam and by reading the arguments cdp.ps1 would get); `soak-proof` ran for real on this machine and passed (≥ 0.95, the window off-screen, not minimized, `visible` to the page), recorded in `.workflows/plan/soak-screen/phase-1-proof.json`; `npm test` passes.
+  - **Status**: completed
+  - **Plan Set**: `/home/miftah/mcp-notes/.workflows/orchestration/soak-screen/PLAN.md` (phase 1 of 6)
+  - **Satisfies**: R1 — A soak play target: a play can ask for the "soak screen", a second Chrome notesd starts itself (own profile, e.g. notesd-soak-chrome, own CDP port, muted, off-screen, anti-backgrounding flags so a hidden window is not throttled), driven through cdp.ps1 like the first. The soak still measures a real player (first frame, stalls) in stream_play_log. Never the owner's Chrome, never the streaming Chrome's tab. · criteria: R1.1, R1.2
+  - **Depends on**: none
+  - **Plan**: `.workflows/plan/P1-NOTES-SK01.md`
+  - **Completed**: 2026-12-15 15:40
+  - **Method**: /implement
+  - **Files**: claude/streaming/cdp.ps1, claude/streaming/chrome.mjs, claude/streaming/direct/cli.mjs, claude/streaming/direct/soakProof.mjs, claude/streaming/direct/soak-proof.html, claude/streaming/direct/soak-proof.mp4, tests/unit/scripts/soakChrome.test.ts, .workflows/plan/soak-screen/phase-1-proof.json, .workflows/plan/P1-NOTES-SK01.md, .workflows/plan/SOAK_SCREEN_PLAN.md, .workflows/todos.md
+  - **Proof**: verified-after-fix — 2 journeys, evidence .workflows/plan/soak-screen/phase-1-proof.json (run's scratch evidence dir: /tmp/claude-1000/-home-miftah--worktrees-mcp-notes-soak-screen-p1/e2338760-fede-4598-b219-0a4457ec7c9b/scratchpad/evidence)
+    - J1 (R1.1): `open --screen soak` exit 0, answer {ok,url,screen:soak,fullscreen:false,started:null}; soak Chrome cmdline has notesd-soak-chrome, port 9334, --mute-audio, --disable-backgrounding-occluded-windows; window rect 3440..4720 vs virtual screen 0..1440, not iconic; foreground pid unchanged (WindowsTerminal) and not the soak pid; streaming Chrome tabs unchanged
+    - J2 (R1.2): `soak-proof --seconds 60` exit 0: played_ratio 0.996 (62.231 s / 62.51 s wall), loops 3, stalls 3 (one `waiting` per loop restart), dropped_frames 0, hidden {visibility_state: visible, focused: false, off_screen: true, minimized: false}; foreground unchanged after
+    - Gates: npm run typecheck passed; npm test passed (453 files, 5177 tests); neighbor files unchanged
+  - **Drift**:
+    - Worktree: the index names /home/miftah/.worktrees/mcp-notes/soak-screen (feature/soak-screen); the swarm ran this phase in soak-screen-p1 on phase-1-soak-screen. Plan commands were run from this worktree.
+    - cdp.ps1 differs from the plan's Step 4 code in the soak start and placement (see Decided). The streaming Chrome's path is unchanged except that its three `/json/new` calls in the tab loop now go through `New-SiteTab`, which makes the identical call when -Soak is not given.
+    - The first J1 run with the plan's code as written failed (soak Chrome took the foreground at start); fixed in cdp.ps1, then J1 and J2 passed.
+    - tests/unit/scripts/soakChrome.test.ts has 6 extra assertions beyond the plan's (pinning --no-startup-window, the background window, New-SiteTab, SetWindowPos, no SetWindowPlacement). None of the plan's assertions was removed or loosened.
+  - **Decided**:
+    - Plan Step 4 soak start (--start-minimized + --window-position, SetWindowPlacement) vs R1.1 "without showing, focusing ... any window" → the soak Chrome starts with --no-startup-window; every soak tab is a window of its own opened in the background beside the screen through the browser socket's Target.createTarget {newWindow, background, left, top, width, height}; windows are kept off-screen with SetWindowPos (SWP_NOACTIVATE), for every browser window of the process. Rung 2 (exit criteria). Measured on this machine: Chrome 159 ignores the minimized start and takes the foreground when it starts with a window; SetWindowPlacement pulled an off-screen placement back onto the monitor (window landed at x=160).
+    - One window per soak tab rather than tabs in one window → a tab behind another is `hidden` to its page, and the proof's 127.0.0.1 tab would have hidden the soak player's localhost tab. Rung 2 (the proof's `visible` condition).
+    - Step 3 bookkeeping created only phase 1's task (P1-NOTES-SK01), not all six → narrower blast radius; other phase sessions mint their own (phase 2 used P1-NOTES-SK02).
+    - Catch-up check: no rebase done (branch has no upstream, tree uncommitted); what landed on origin/feature/soak-screen (phase 2, f3d6189) touches none of this phase's code or test files, only .workflows/todos.md.
+  - **Handoff to later phases**: phase 6's guide text must describe the soak Chrome as started with `--no-startup-window`, one background window per tab at the off-screen position (not "started minimized with --window-position"). The proof numbers are in `.workflows/plan/soak-screen/phase-1-proof.json`.
+  - **Bookkeeping**: entry flipped in place (not moved to Completed Tasks) and Quick Stats left as this phase wrote them, matching this repo's swarm precedent (P1-NOTES-SH03), to avoid conflicts with peer phases' edits of the same file (phase 2's P1-NOTES-SK02 is on origin/feature/soak-screen); the integrator reconciles them. P1-NOTES-SK01 is in phase 1's TaskID cell of the worktree's `.workflows/plan/SOAK_SCREEN_PLAN.md`; the coordinator's index was not edited. No successor to unblock: later phases mint their own tasks in their own worktrees.
 
 ### [P2] Medium
 
