@@ -41,24 +41,24 @@
     },
     {
       "card": null,
-      "commit": null,
+      "commit": "457a93f",
       "depends_on": [
         2
       ],
       "difficulty": "HARD",
       "n": 3,
-      "note": null,
+      "note": "soak play target (screen: soak) kept off the screen, C3 as planned; decisions: int test clock steps 5 s not minutes (StreamLive TTL 20 s, rung 2); J6 must also set <run>/torrent-sites/mode=empty for a failed soak ask (phase 6 soak.sh: same); proof: verified-after-fix /home/miftah/.local/state/notesd-verify/1215-153004-367811/evidence/phase3-journeys.log",
       "package": "src/directStream`, `src/http`, `src/movies`, `web/src/stream",
       "plan": ".workflows/plan/soak-screen/phase-3.md",
-      "reported_at": null,
+      "reported_at": "2026-12-15T15:33:40+07:00",
       "satisfies": [
         "R1",
         "R2",
         "R3",
         "R6"
       ],
-      "status": "spawned",
-      "task_id": null,
+      "status": "done",
+      "task_id": "P1-NOTES-SK03",
       "title": "The soak play target, kept off the screen"
     },
     {
@@ -76,7 +76,7 @@
       "satisfies": [
         "R3"
       ],
-      "status": "pending",
+      "status": "spawned",
       "task_id": null,
       "title": "The owner's play goes first"
     },
@@ -127,6 +127,6 @@
   "plan": "/home/miftah/mcp-notes/.workflows/orchestration/soak-screen/PLAN.md",
   "repo": "/home/miftah/mcp-notes",
   "slug": "soak-screen",
-  "updated": "2026-12-15T15:18:45+07:00",
+  "updated": "2026-12-15T15:34:32+07:00",
   "worktree": "/home/miftah/.worktrees/mcp-notes/soak-screen"
 }
