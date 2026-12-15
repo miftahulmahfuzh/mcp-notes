@@ -2802,6 +2802,18 @@ Read side of `stream_play_log`: how well streams played on this host over the la
 - Web: `/movies/health` page (`HealthPage.tsx`/`.css`), opened by a heartbeat icon beside Cache on the Stream side (`route.ts`, `moviesApi.ts`).
 - Tests: unit `tests/unit/directStream/playLogHealth.test.ts`, `tests/unit/mcp.streamHealthTool.test.ts`, `HealthPage.test.tsx`; integration `tests/integration/streamPlayLog.health.int.test.ts` (rows from `tests/helpers/playLogRows.ts`).
 
+### Soak screen play target: src/directStream/{service,sessions}.ts, src/http/directStreamApi.ts, web/src/stream/ (soak-screen phase 3, P1-NOTES-SK03)
+
+A torrent play that is kept off the owner's screen. Plan: `.workflows/plan/P1-NOTES-SK03.md`. How it works for the owner goes in `docs/guide/streaming.md` (soak-screen phase 6).
+
+- `POST /api/stream/play` takes `screen: "soak"`, but only with `provider: "torrent"` or a `magnet` (any other body is a 400 `invalid_body`). `NOTESD_SOAK_SCREEN` (`DirectStreamConfig.soakScreen`) is on by default. When it is off, the route answers 503 `soak_off` before it writes anything (`refuseSoakOff`). A play with no `screen` works exactly as before. The MCP tool `direct_stream_play` has no `screen` parameter.
+- `StreamSession.screen` is `'main' | 'soak'`. Play options are `PlayOptions` (`{resumeS, provider, magnet, screen}`). `PlayInFlight.soak` is how code further down a play tells that it is a soak play. `playKey` adds `|soak` to the key only for a soak play, so every other key is unchanged.
+- Only one soak session runs at a time. A soak page opens at `/stream/<id>?screen=soak` through `open <url> --screen soak` on its own `soakChain` queue (never `serial()`), and opening it ends the soak session before it. Its play-log ask has `soak: true`.
+- `watched`, `torrentsOnScreen` and `starting` do not count a soak session. Its position reports never reach `StreamLive`, never mark the owner's play `replaced`, and never write a `movie_plays` row or a play event. They record only the title's `torrent` channel, once (`MovieStreams.recordSoakChannel`).
+- Restart safety: `continueSession` with `screen: 'soak'` answers `unknown_session` (403) for a session this daemon no longer holds, so a soak play never comes back as a `main` session. `switchEpisode` on a soak session throws `no_episode`. On the web side, `screenFromLocation`, `ControllerDeps.screen` and `StreamApp`'s `screen` prop keep `?screen=soak` across session changes and reconnects.
+- `verify.sh --direct-stream` sets `NOTESD_SOAK_SCREEN` to `on` by default.
+- Tests: `tests/unit/directStream/soakScreen.test.ts`, `web/src/stream/soakPage.test.tsx`.
+
 ### src/deps.ts, src/daemon.ts, src/background.ts, src/main.ts
 
 ```ts

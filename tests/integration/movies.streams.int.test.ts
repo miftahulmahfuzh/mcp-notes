@@ -569,4 +569,59 @@ describe('direct streaming in the movies store', () => {
       ])
     })
   })
+
+  describe('a soak session\'s reports (the soak screen)', () => {
+    const SOAK_FILM = { kind: 'movie' as const, tmdbId: 551 }
+    const HASH = 'a'.repeat(40)
+    const bySession = new Map<string, StreamSessionRef & { screen: 'main' | 'soak'; torrent?: { subtitleRev: number; infoHash?: string } | null }>()
+    const player = async (a: Hono) => (await (await a.request('/api/movies/player')).json()) as { stream: StreamLiveSnapshot | null; busy: boolean }
+
+    function soakApp(live: StreamLive, replaced: string[]): Hono {
+      const a = new Hono()
+      const playLog = { report: () => undefined, replaced: (id: string) => void replaced.push(id), shared: () => undefined }
+      a.route('/', streamPositionRoutes({ movies: moviesOf(), directStream: { session: (id: string) => bySession.get(id) ?? null }, live, playLog: playLog as never }, { now: () => clock, log: () => undefined }))
+      a.route('/', moviesPlayRoutes({ db, moviesPlayer: null, streamLive: live }))
+      return a
+    }
+
+    it('R2.1 R2.2 R2.3 keeps the owner on screen, writes no play row and records the torrent channel once', async () => {
+      bySession.clear()
+      bySession.set('owner-1', { id: 'owner-1', ref: FIGHT_CLUB, source: { provider: 'VidFast' }, screen: 'main', torrent: null })
+      bySession.set('soak-1', { id: 'soak-1', ref: SOAK_FILM, source: { provider: 'Torrent' }, screen: 'soak', torrent: { subtitleRev: 0, infoHash: HASH } })
+      const live = new StreamLive(() => clock)
+      const replaced: string[] = []
+      const a = soakApp(live, replaced)
+      expect((await report(a, 'owner-1', { position_s: 120, duration_s: 8340 })).status).toBe(200)
+      // Seconds, not at()'s minutes: the owner's page stays within STREAM_LIVE_TTL_MS (20 s) of its last report, as a
+      // page that reports every 5 s does, so only a soak report taking the screen could make it leave.
+      const FIRST = new Date(T0.getTime() + 5_000)
+      clock = FIRST
+      const first = await report(a, 'soak-1', { position_s: 5, duration_s: 6000 })
+      expect(first.status).toBe(200)
+      expect(await first.json()).toEqual({ ok: true, play_id: null, ended: false, subtitle_rev: 0, source_rev: 0, preview_rev: 0 })
+      clock = new Date(T0.getTime() + 10_000)
+      expect((await report(a, 'soak-1', { position_s: 10, duration_s: 6000 })).status).toBe(200)
+
+      // R2.1: the owner's stream is still the one on screen, and no play lost the screen.
+      expect((await player(a)).stream).toMatchObject({ session_id: 'owner-1', title_id: 'movie-550', state: 'playing' })
+      expect(replaced).toEqual([])
+      // R2.2: the owner's play is the only movie_plays row; no play event for the soak's title.
+      expect((await streamRows()).map((row) => row.streamSession)).toEqual(['owner-1'])
+      expect(seen.filter((e) => e.title_ids.includes('movie-551') && e.reason === 'play')).toEqual([])
+      // R2.3: the title streams through that torrent now, recorded at the first report only (FIRST, not 5 s later).
+      expect(await repo.channelOf('movie-551', HOST)).toMatchObject({ channel: 'torrent', infoHash: HASH, playedAt: FIRST })
+    })
+
+    it('a soak page that is paused or closing records no channel', async () => {
+      bySession.clear()
+      bySession.set('soak-2', { id: 'soak-2', ref: SOAK_FILM, source: { provider: 'Torrent' }, screen: 'soak', torrent: { subtitleRev: 0, infoHash: HASH } })
+      const live = new StreamLive(() => clock)
+      const a = soakApp(live, [])
+      expect((await report(a, 'soak-2', { position_s: 5, duration_s: 6000, paused: true })).status).toBe(200)
+      expect((await report(a, 'soak-2', { position_s: 5, duration_s: 6000, closed: true })).status).toBe(200)
+      expect(await repo.channelOf('movie-551', HOST)).toBeNull()
+      expect((await player(a)).stream).toBeNull()
+      expect(await streamRows()).toEqual([])
+    })
+  })
 })

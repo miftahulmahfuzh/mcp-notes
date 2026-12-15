@@ -329,6 +329,10 @@ EOF
       "NOTESD_TORRENT_SITES_CLI=$root/tests/fixtures/direct-stream/fake-torrent-sites.mjs"
       "TORRENT_SITES_FAKE_DIR=$dir/torrent-sites"
       "TORRENT_SITES_FIXTURE=$dir/torrent/fixture.json"
+      # The soak screen (`screen: "soak"`) opens through this run's CLI, the fake, so it reaches no Chrome either way;
+      # it is pinned on so a run never depends on the owner's switch in .env.local. A caller's value passes through
+      # (NOTESD_SOAK_SCREEN=off $V up --direct-stream --torrent shows 503 soak_off: J9).
+      "NOTESD_SOAK_SCREEN=${NOTESD_SOAK_SCREEN:-on}"
     )
   else
     env+=(NOTESD_DIRECT_STREAM=off)

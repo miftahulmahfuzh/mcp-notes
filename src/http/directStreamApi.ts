@@ -10,6 +10,8 @@ import type { PageStats } from '../directStream/playLog/types.js';
 import type { DirectStreamService } from '../directStream/service.js';
 import { isFile } from '../directStream/torrent/subtitles/disk.js';
 import { DirectStreamError, type StreamRef } from '../directStream/types.js';
+import type { StreamScreen } from '../directStream/sessions.js';
+import { namesTorrent } from '../directStream/torrent/source.js';
 import type { StreamLive } from '../movies/streamLive.js';
 import { audioLanguageArg, MovieStreams, type MovieStreamsSource, type StreamSessionRef } from '../movies/streams.js';
 import { sameOriginOnly } from './sameOrigin.js';
@@ -39,19 +41,28 @@ const audioLang = z
   .max(20)
   .refine((v) => audioLanguageArg(v) !== undefined, 'a 2- or 3-letter language code, or "" / "original"');
 
-export const playBody = z.discriminatedUnion('kind', [
-  z.strictObject({ kind: z.literal('movie'), tmdb_id: tmdbId, season: z.null().optional(), episode: z.null().optional(), resume_s: resumeS.nullish(), provider: providerName.nullish(), magnet: magnetLink.nullish(), audio_lang: audioLang.nullish() }),
-  z.strictObject({
-    kind: z.literal('tv'),
-    tmdb_id: tmdbId,
-    season: z.number().int().min(0).max(1000),
-    episode: z.number().int().min(1).max(10_000),
-    resume_s: resumeS.nullish(),
-    provider: providerName.nullish(),
-    magnet: magnetLink.nullish(),
-    audio_lang: audioLang.nullish(),
-  }),
-]);
+/** `screen: "soak"`: the torrent soak's play, on the soak screen (DirectStreamService.play): a torrent's only. */
+const soakScreen = z.literal('soak').nullish();
+
+export const playBody = z
+  .discriminatedUnion('kind', [
+    z.strictObject({ kind: z.literal('movie'), tmdb_id: tmdbId, season: z.null().optional(), episode: z.null().optional(), resume_s: resumeS.nullish(), provider: providerName.nullish(), magnet: magnetLink.nullish(), audio_lang: audioLang.nullish(), screen: soakScreen }),
+    z.strictObject({
+      kind: z.literal('tv'),
+      tmdb_id: tmdbId,
+      season: z.number().int().min(0).max(1000),
+      episode: z.number().int().min(1).max(10_000),
+      resume_s: resumeS.nullish(),
+      provider: providerName.nullish(),
+      magnet: magnetLink.nullish(),
+      audio_lang: audioLang.nullish(),
+      screen: soakScreen,
+    }),
+  ])
+  .refine((b) => b.screen === null || b.screen === undefined || (b.magnet !== null && b.magnet !== undefined) || namesTorrent(b.provider), {
+    message: 'a soak play names provider "torrent" or a magnet',
+    path: ['screen'],
+  });
 
 export type PlayBody = z.infer<typeof playBody>;
 
@@ -78,6 +89,8 @@ export function directStreamErrorResponse(c: Context, err: unknown): Response {
       return c.json(UNKNOWN_SESSION, 403);
     case 'torrent_off':
       return c.json({ error: 'torrent_off', message: err.message }, 503);
+    case 'soak_off':
+      return c.json({ error: 'soak_off', message: err.message }, 503);
     case 'bad_info_hash':
       return c.json({ error: 'bad_info_hash', message: err.message }, 400);
     case 'no_episode':
@@ -115,12 +128,15 @@ export function directStreamRoutes(deps: Pick<AppDeps, 'directStream'> & Partial
     }
     try {
       const ref = refFromBody(body.data);
+      const soak = body.data.screen === 'soak';
+      // A soak play with the soak screen off starts nothing: not even the audio language below is stored.
+      if (soak) service().refuseSoakOff({ screen: 'soak' });
       // The owner's audio language for the title, stored before the play resolves so this play checks for it too.
       if (body.data.audio_lang !== undefined && body.data.audio_lang !== null) {
         await service().setAudioLanguage(ref, audioLanguageArg(body.data.audio_lang) ?? null);
       }
       // No source named: direct streaming first; the streaming sites only when it found nothing (`site`, `site_url`, `site_play`).
-      const played = await service().play(ref, { resumeS: body.data.resume_s ?? null, provider: body.data.provider ?? null, magnet: body.data.magnet ?? null });
+      const played = await service().play(ref, { resumeS: body.data.resume_s ?? null, provider: body.data.provider ?? null, magnet: body.data.magnet ?? null, ...(soak ? { screen: 'soak' as const } : {}) });
       return c.json({ ok: true, ...played });
     } catch (err) {
       return directStreamErrorResponse(c, err);
@@ -140,6 +156,7 @@ export function directStreamRoutes(deps: Pick<AppDeps, 'directStream'> & Partial
         provider: from.provider ?? null,
         infoHash: from.info_hash?.toLowerCase() ?? null,
         positionS: from.position_s ?? null,
+        ...(from.screen === 'soak' ? { screen: 'soak' as const } : {}),
       });
       return c.json({ ...answer.session, continued: answer.continued });
     } catch (err) {
@@ -271,6 +288,8 @@ const continueFrom = {
   provider: providerName.nullish(),
   info_hash: z.string().regex(/^[0-9a-fA-F]{40}$/).nullish(),
   position_s: resumeS.nullish(),
+  /** `soak`: a soak page (`?screen=soak`); its lost session is never carried on (DirectStreamService.continueSession). */
+  screen: z.literal('soak').nullish(),
 };
 const continueBody = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('movie'), tmdb_id: tmdbId, ...continueFrom }),
@@ -322,8 +341,8 @@ export function readPageStats(raw: unknown): PageStats | null {
   return { load: s.load, firstFrameMs: s.first_frame_ms ?? null, playedMs: s.played_ms, stalls: s.stalls, stalledMs: s.stalled_ms, waits: s.waits, waitedMs: s.waited_ms, errors: s.errors };
 }
 
-/** The session a report is for: `subtitleRev` counts the times its subtitle changed since the play started (a torrent session's, else a cloud session's outside one). */
-type PositionSession = StreamSessionRef & { torrent?: { subtitleRev: number; infoHash?: string; fileIndex?: number } | null; outside?: { subtitleRev: number }; sourceRev?: number; previewRev?: number };
+/** The session a report is for: `subtitleRev` counts the times its subtitle changed since the play started (a torrent session's, else a cloud session's outside one); `screen` says a soak session (never on screen). */
+type PositionSession = StreamSessionRef & { torrent?: { subtitleRev: number; infoHash?: string; fileIndex?: number } | null; outside?: { subtitleRev: number }; sourceRev?: number; previewRev?: number; screen?: StreamScreen };
 
 /** What the position route reads (AppDeps fits: DirectStreamService.session returns a superset of StreamSessionRef). */
 export interface StreamPositionDeps {
@@ -363,6 +382,12 @@ export interface StreamPositionDeps {
  * The play log hears every report first (its counters, `ended`/`closed`, the session it replaced on screen); it
  * writes in the background and never changes this answer.
  *
+ * A soak session's report (`screen: 'soak'`, the soak Chrome) is never the stream on screen: it feeds no live state,
+ * takes the screen from nobody in the play log, writes no `movie_plays` row and no play event, and makes no seek
+ * previews first. Its torrent's keep clock and the play log's counters still run, and its first report of the film
+ * playing records the title's channel as `torrent` with the session's info hash (MovieStreams.recordSoakChannel), once
+ * per session. It always answers 200 with `play_id: null`.
+ *
  * Every 200 carries `subtitle_rev`, the session's count of subtitle changes (Wyzie Synced re-timed
  * it, or an outside subtitle arrived late): the page loads its subtitle again when the number changes.
  * And `source_rev`, the count of the daemon's own moves of the session to another source (a check behind
@@ -371,6 +396,8 @@ export interface StreamPositionDeps {
  */
 export function streamPositionRoutes(deps: StreamPositionDeps, options: { now?: () => Date; log?: (line: string) => void } = {}): Hono {
   const r = new Hono();
+  // The soak sessions whose title's torrent channel was recorded: once per session (a session object lives as long as it).
+  const soakChannelled = new WeakSet<object>();
   r.post('/api/stream/sessions/:id/position', sameOriginOnly, async (c) => {
     const service = deps.directStream ?? null;
     const movies = deps.movies;
@@ -392,22 +419,35 @@ export function streamPositionRoutes(deps: StreamPositionDeps, options: { now?: 
     const over = report.ended === true || report.closed === true;
     const subtitleRev = session.torrent?.subtitleRev ?? session.outside?.subtitleRev ?? 0;
     const sourceRev = session.sourceRev ?? 0;
+    const soak = session.screen === 'soak';
     // Torrent phase 3: the page is gone or the film is over, so the session lets go of its torrent (a reload takes it again).
     if (over) service.letGo?.(session.id);
-    // An episode that is really being watched has its next one fetched to this machine (src/directStream/ahead.ts).
+    // An episode that is really being watched has its next one fetched to this machine (src/directStream/ahead.ts); the service ignores a soak session.
     service.watched?.(session.id, { paused: report.paused === true, over, positionS: report.position_s, durationS: report.duration_s ?? null });
     // A check behind the play rejected the stream on screen: the move is made now that the film plays (never when paused).
     service.reported?.(session.id, { paused: report.paused === true, over });
     // The play log: the page's counters always reach memory; a paused page's beat for the stream on screen writes nothing.
     // `quiet` is the very condition of the early return below (live.has(id) is live.current()?.session_id === id), so
     // such a beat reaches only the session's StatsTally: PlayLog.report returns before it queues any write (R1.5).
+    // A soak page is never on screen: none of its reports is quiet, and it takes the screen from nobody.
     const playLog = deps.playLog ?? null;
     if (playLog !== null) {
-      const quiet = live !== null && report.beat === true && report.paused === true && !over && live.has(session.id);
-      const onScreen = live?.current()?.session_id ?? null;
+      const quiet = !soak && live !== null && report.beat === true && report.paused === true && !over && live.has(session.id);
+      const onScreen = soak ? null : (live?.current()?.session_id ?? null);
       // Another session's page reports while that one is on screen: that play lost the screen.
       if (!over && onScreen !== null && onScreen !== session.id) playLog.replaced(onScreen);
       playLog.report(session.id, { stats: readPageStats(report.stats), over: report.ended === true ? 'finished' : report.closed === true ? 'closed' : null, quiet });
+    }
+    if (soak) {
+      // The soak screen: the torrent's keep clock runs, and the first report of the film playing records how the title
+      // streams (the registry). Never the live state, a movie_plays row, a play event or the seek previews' first place.
+      const playing = session.torrent?.infoHash;
+      if (playing !== undefined) void deps.torrents?.played(playing, session.torrent?.fileIndex);
+      if (!over && report.paused !== true && !soakChannelled.has(session)) {
+        soakChannelled.add(session);
+        await new MovieStreams(movies, options).recordSoakChannel(session);
+      }
+      return c.json({ ok: true, play_id: null, ended: report.ended === true, subtitle_rev: subtitleRev, source_rev: sourceRev, preview_rev: session.previewRev ?? 0 });
     }
     // Seek previews: the session on screen has its sheets made first and its frames looked at again (preview_rev).
     if (!over) deps.previews?.reported(session.id);

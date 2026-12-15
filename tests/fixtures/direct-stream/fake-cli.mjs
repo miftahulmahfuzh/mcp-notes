@@ -15,7 +15,8 @@
 //                  embed's headers; no file, no track
 // `resolve` answers like the real CLI, reading --providers and skipping browser-only rows: with two or
 // more usable providers (those --skip names are not usable) the first is a bot_check and the second resolves; with one, it resolves; with
-// none, no_source. `open` answers {"ok": true}.
+// none, no_source. `open` answers {"ok": true}; `open <url> --screen soak` (the soak Chrome) answers as the real CLI does:
+// {"ok": true, "url", "screen": "soak", "fullscreen": false, "started": null}.
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { currentFilmToken, FIXTURE_ORIGIN, FIXTURE_REFERER, FIXTURE_USER_AGENT } from './upstream.mjs';
@@ -39,7 +40,10 @@ function main() {
   const health = healthFile && existsSync(healthFile) ? JSON.parse(readFileSync(healthFile, 'utf8')) : null;
   const badDelivery = health === null ? undefined : Object.keys(health).filter((name) => health[name]?.delivery === 'bad');
   appendFileSync(path.join(dir, 'calls.jsonl'), `${JSON.stringify({ at: new Date().toISOString(), args, bad_delivery: badDelivery })}\n`);
-  if (args[0] === 'open') return print({ ok: true, url: args[1] ?? null, fullscreen: args.includes('--fullscreen') });
+  if (args[0] === 'open') {
+    if (flag('--screen') === 'soak') return print({ ok: true, url: args[1] ?? null, screen: 'soak', fullscreen: false, started: null });
+    return print({ ok: true, url: args[1] ?? null, fullscreen: args.includes('--fullscreen') });
+  }
   if (args[0] !== 'resolve') return print({ ok: false, error: 'usage', detail: `unknown command ${args[0] ?? ''}` }, 2);
   const positional = [];
   for (let i = 1; i < args.length; i++) {

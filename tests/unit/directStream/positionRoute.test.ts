@@ -79,4 +79,59 @@ describe('the position route', () => {
     expect(res.status).toBe(503);
     expect(replaced).toEqual([OTHER]);
   });
+
+  it('a soak session\'s report never takes the screen, writes no play and records its torrent channel once (R2.1, R2.2, R2.3)', async () => {
+    const AT = new Date('2026-12-15T10:00:00.000Z');
+    const HASH = 'a'.repeat(40);
+    const SOAK = { id: 'K'.repeat(32), ref: { kind: 'movie' as const, tmdbId: 551 }, source: { provider: 'Torrent' }, torrent: { subtitleRev: 0, infoHash: HASH, fileIndex: 0 }, screen: 'soak' as const };
+    const OWNER = 'O'.repeat(32);
+    const replaced: string[] = [];
+    const reported: string[] = [];
+    const playLog = { report: (id: string) => void reported.push(id), replaced: (id: string) => void replaced.push(id), shared: () => undefined };
+    const liveCalls: string[] = [];
+    const live = { has: () => false, current: () => ({ session_id: OWNER, title_id: 'movie-550', duration: 7200 }), report: () => void liveCalls.push('report'), end: () => void liveCalls.push('end') } as unknown as StreamLive;
+    const channels: unknown[] = [];
+    const positions: unknown[] = [];
+    const played: string[] = [];
+    const previewed: string[] = [];
+    const movies = {
+      host: 'host-a',
+      tmdb: null,
+      events: { changed: () => undefined },
+      repo: {
+        titleById: async () => ({ id: 'movie-551' }),
+        recordChannel: async (input: unknown) => {
+          channels.push(input);
+          return {};
+        },
+        recordStreamPosition: async (input: unknown) => {
+          positions.push(input);
+          throw new Error('a soak report never writes a play');
+        },
+      },
+    } as unknown as MovieStreamsSource;
+    const app = new Hono();
+    app.route(
+      '/',
+      streamPositionRoutes(
+        { movies, directStream: { session: () => SOAK }, live, playLog: playLog as never, torrents: { played: async (hash: string) => void played.push(hash) }, previews: { reported: (id: string) => void previewed.push(id) } },
+        { now: () => AT, log: () => undefined },
+      ),
+    );
+    const post = (body: unknown) => app.request(`/api/stream/sessions/${SOAK.id}/position`, { method: 'POST', headers: HEADERS, body: JSON.stringify(body) });
+    const first = await post({ position_s: 5, duration_s: 6000, paused: true });
+    expect(first.status).toBe(200);
+    expect(await first.json()).toEqual({ ok: true, play_id: null, ended: false, subtitle_rev: 0, source_rev: 0, preview_rev: 0 });
+    // Paused: the film is not known to play yet, so no channel.
+    expect(channels).toEqual([]);
+    expect((await post({ position_s: 6, duration_s: 6000 })).status).toBe(200);
+    expect((await post({ position_s: 11, duration_s: 6000 })).status).toBe(200);
+    expect(channels).toEqual([{ titleId: 'movie-551', host: 'host-a', season: null, episode: null, at: AT, channel: 'torrent', infoHash: HASH }]);
+    expect(positions).toEqual([]);
+    expect(replaced).toEqual([]);
+    expect(liveCalls).toEqual([]);
+    expect(previewed).toEqual([]);
+    expect(reported).toEqual([SOAK.id, SOAK.id, SOAK.id]);
+    expect(played).toEqual([HASH, HASH, HASH]);
+  });
 });

@@ -29,6 +29,7 @@ import { createEngine } from './createEngine';
 import { keyAction } from './keys';
 import type { Quality } from './engine';
 import type { CachedInfo, EpisodeNumber, PreviewCue, TimeRange } from './session';
+import { screenFromLocation } from './session';
 import { pickDefaultSubtitle } from './subtitles';
 import {
   cueAt,
@@ -219,7 +220,7 @@ function browserDeps(): ControllerDeps {
     fetch: (input, init) => fetch(input, init),
     createEngine,
     // The address names the session on screen, so a reload plays the episode switched to.
-    onSession: (id) => window.history.replaceState(null, '', `/stream/${encodeURIComponent(id)}`),
+    onSession: (id) => window.history.replaceState(null, '', `/stream/${encodeURIComponent(id)}${screenFromLocation(window.location) === 'soak' ? '?screen=soak' : ''}`),
     textUrl: (vtt) => URL.createObjectURL(new Blob([vtt], { type: 'text/vtt' })),
     revokeTextUrl: (url) => URL.revokeObjectURL(url),
     storage: safeStorage(),
@@ -235,18 +236,19 @@ function useController(
   video: HTMLVideoElement | null,
   deps: Partial<ControllerDeps> | undefined,
   muted: boolean,
+  screen: 'soak' | null,
 ): StreamController | null {
   const depsRef = useRef(deps);
   const [controller, setController] = useState<StreamController | null>(null);
   useEffect(() => {
     if (sessionId === null || video === null) return;
-    const next = new StreamController(sessionId, video, { ...browserDeps(), ...depsRef.current, muted });
+    const next = new StreamController(sessionId, video, { ...browserDeps(), ...depsRef.current, muted, ...(screen === 'soak' ? { screen } : {}) });
     setController(next);
     void next.start();
     return () => {
       next.dispose();
     };
-  }, [sessionId, video, muted]);
+  }, [sessionId, video, muted, screen]);
   return controller;
 }
 
@@ -523,17 +525,20 @@ type MenuName = 'subtitles' | 'quality';
 export function StreamApp({
   sessionId,
   muted = false,
+  screen = null,
   deps,
   loadSheet = loadSheetImage,
 }: {
   sessionId: string | null;
   muted?: boolean;
+  /** `?screen=soak`: a soak page (screenFromLocation). */
+  screen?: 'soak' | null;
   deps?: Partial<ControllerDeps>;
   /** How a preview sheet's picture is probed; the browser's Image() unless a test gives its own. */
   loadSheet?: LoadSheet;
 }) {
   const [video, setVideo] = useState<HTMLVideoElement | null>(null);
-  const controller = useController(sessionId, video, deps, muted);
+  const controller = useController(sessionId, video, deps, muted, screen);
   const live = useSyncExternalStore(controller?.subscribe ?? NO_SUBSCRIBE, controller?.getState ?? initialSnapshot);
   const state: StreamState = sessionId === null ? { ...INITIAL_STATE, stage: 'error', error: 'no_session' } : live;
   const view = useMediaView(video);

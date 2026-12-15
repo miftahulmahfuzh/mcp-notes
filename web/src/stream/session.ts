@@ -235,6 +235,11 @@ export function mutedFromLocation(loc: Pick<Location, 'search'>): boolean {
   return new URLSearchParams(loc.search).get('muted') === '1';
 }
 
+/** `?screen=soak`: the page plays on the soak screen (the soak Chrome); its lost session is never carried on. */
+export function screenFromLocation(loc: Pick<Location, 'search'>): 'soak' | null {
+  return new URLSearchParams(loc.search).get('screen') === 'soak' ? 'soak' : null;
+}
+
 /** The session id from `/stream/<sessionId>`. */
 export function sessionIdFromLocation(loc: Pick<Location, 'pathname'>): string | null {
   const m = /^\/stream\/([^/]+)\/?$/.exec(loc.pathname);
@@ -597,7 +602,7 @@ export interface ContinueAnswer {
  * the provider or the torrent it was on first, from `positionS`. No page is opened. Throws
  * SessionError: `network` (the daemon is still down), the daemon's code (`no_source`, ...).
  */
-export async function continueSession(memory: PlayMemory, fetchImpl: typeof fetch): Promise<ContinueAnswer> {
+export async function continueSession(memory: PlayMemory, fetchImpl: typeof fetch, screen: 'soak' | null = null): Promise<ContinueAnswer> {
   const { ref } = memory;
   const body = {
     kind: ref.kind,
@@ -607,6 +612,8 @@ export async function continueSession(memory: PlayMemory, fetchImpl: typeof fetc
     provider: memory.provider,
     info_hash: memory.infoHash,
     position_s: memory.positionS === null ? null : Math.round(memory.positionS * 10) / 10,
+    // A soak page says so: the daemon never carries a soak play on as a session for the screen.
+    ...(screen === 'soak' ? { screen: 'soak' } : {}),
   };
   let res: Response;
   try {

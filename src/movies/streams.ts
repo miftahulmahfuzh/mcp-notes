@@ -457,6 +457,26 @@ export class MovieStreams {
   }
 
   /**
+   * A soak session's page first reported the film playing (the position route's soak branch): the torrent really plays,
+   * so the title's channel on this host is that torrent and the Stream side lists it. Nothing else of a play is written:
+   * no `movie_plays` row, no play event, no watch state, no event at all. The title row is ensured first. Never throws:
+   * a failure is one log line, and the soak plays on.
+   */
+  async recordSoakChannel(session: StreamSessionRef): Promise<void> {
+    const torrent = session.torrent ?? null;
+    if (torrent === null) return;
+    try {
+      const slot = streamSlot(session.ref);
+      if (slot === null) return;
+      const id = await this.ensureTitle(session.ref);
+      if (id === null) return;
+      await this.movies.repo.recordChannel({ titleId: id, host: this.movies.host, season: slot.play.season, episode: slot.play.episode, at: this.now(), channel: 'torrent', infoHash: torrent.infoHash ?? null });
+    } catch (err) {
+      this.log(`[notesd] direct stream: could not record how ${describeTarget(session.ref)} plays (soak screen): ${messageOf(err)}`);
+    }
+  }
+
+  /**
    * How the target's title was last streamed on this host (a series has one answer for all its
    * episodes) and which kinds of stream last found nothing. Null when nothing is recorded, or on
    * any failure: the play then goes the long way.
