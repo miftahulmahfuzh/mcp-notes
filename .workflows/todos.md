@@ -132,6 +132,34 @@
     - screenGuard.test.ts R5.2: the plan asserted the swarm's `release` synchronously, but hands.letGo releases behind the caller -> the same assertion moved after `await t.settled()`, nothing loosened (rung 6: existing convention in torrent/source/hands.ts)
     - J7 owner title 550 -> 467905: 550 is unknown to the fake TMDB under --torrent so the owner's stream never came on screen; 467905 is what phase 3's J5 uses; all five pass conditions kept (rung 2: the journey's stated precondition / exit criteria)
   - **Bookkeeping**: entry flipped in place (not moved to Completed Tasks) and Quick Stats left untouched, matching phases 1-4 of this set. Phase 5 ticked in the worktree's `.workflows/plan/SOAK_SCREEN_PLAN.md` (TaskID cell, Status `phase 5/6 complete`); the coordinator's index was not edited. No successor to unblock: phase 6 mints its own task.
+- [x] **P1-NOTES-SK06** Phase 6: Driver, guide, rules and the verify map
+  - **Difficulty**: NORMAL
+  - **Type**: Feature
+  - **Context**: Owns soak.py's ask (`screen: "soak"`, outside the repository at `~/mcp-notes-data/soak/soak.py`), `docs/guide/streaming.md` (the soak screen: the second Chrome, owner first, WARP frozen, the line yielded, the Measured paragraph), `CLAUDE.md` rules ("Only what notesd started", WARP, single writers), the verify-notesd feature map (`features/direct-streaming.md`, `features/README.md`) and its journey script `scripts/direct-stream/soak.sh` (contract C6). Exit: soak.py's self-test passes with the soak's own files unchanged; `docs:check` is current; `soak.sh` passes on a `--direct-stream --torrent` throwaway daemon; `npm test` passes.
+  - **Status**: completed
+  - **Plan Set**: `/home/miftah/mcp-notes/.workflows/orchestration/soak-screen/PLAN.md` (phase 6 of 6)
+  - **Satisfies**: R6 — Update soak.py's ask (the new target field), docs/guide/streaming.md, CLAUDE.md rules ("Only what notesd started", WARP, single writers), verify.sh pins and the verify-notesd feature map; every path, binary, clock and Chrome injected in tests. · criteria: R6.1, R6.2, R6.3
+  - **Depends on**: P1-NOTES-SK01, P1-NOTES-SK03, P1-NOTES-SK05
+  - **Plan**: `.workflows/plan/P1-NOTES-SK06.md`
+  - **Completed**: 2026-12-15 16:00
+  - **Method**: /implement
+  - **Files**: docs/guide/streaming.md, CLAUDE.md, .claude/skills/verify-notesd/scripts/direct-stream/soak.sh, .claude/skills/verify-notesd/features/direct-streaming.md, .claude/skills/verify-notesd/features/README.md, .workflows/todos.md, .workflows/plan/P1-NOTES-SK06.md, .workflows/plan/SOAK_SCREEN_PLAN.md
+  - **Proof**: verified-first-pass — 4 journeys, evidence /home/miftah/.local/state/notesd-verify/1215-155656-480167/evidence
+    - J1 (R6.1): soak.py --self-test PASS, exit 0; soak-tried.md, soak-status.txt, queue-erotic.txt sha256 unchanged
+    - J2 (R6.2): docs:check 'reference is current', reference.test.ts 5/5, no MISSING line
+    - J3 (R6.3) + J4 (R6.1): soak.sh RUN -> soak: PASS (play held) on a --direct-stream --torrent throwaway daemon
+    - Neighbors: playlog.sh replaced PASS (run 1215-155832-486185); torrent.sh fallback named PASS (run 1215-155837-486779)
+    - Gates: npm run typecheck clean; npm test 458 files / 5236 tests passed
+  - **Drift**:
+    - Guide's 'second Chrome' paragraph follows phase 1's landed code, not the plan draft: the soak Chrome starts with --no-startup-window, each soak tab is a background window opened beside the screen and put back there on every call; --disable-background-media-suspend named
+    - WARP put-back lives in WarpHolds.releaseSoak (torrentWarp.ts), reading ScreenWatch.busy; CLAUDE.md and the guide name both files
+    - Measured paragraph filled from phase-1-proof.json: 62.231 s of 62.51 s (99.6 %), 0 dropped frames, 3 stalls (one per loop restart)
+    - Outside the repository: /home/miftah/mcp-notes-data/soak/soak.py rewritten in place (backup soak.py.bak-20261215 beside it); not committed
+  - **Decided**:
+    - plan's `import http.server` in soak.py is shadowed by the driver's own `def http()` → import BaseHTTPRequestHandler, ThreadingHTTPServer by name (rung 2: exit criterion, the self-test passes)
+    - feature map 'Logic' line: `grep -rl soak tests/unit` also lists five unrelated files (subtitle soak mentions) → the test files are named literally, as plan Step 4 says to do then (rung 3)
+    - Step 3 bookkeeping: only phase 6's task minted (rung 6: the convention phases 1-5 recorded)
+  - **Bookkeeping**: entry flipped in place (not moved to Completed Tasks) and Quick Stats left as peers left them, matching phases 1-5 of this set. Phase 6 ticked in the worktree's `.workflows/plan/SOAK_SCREEN_PLAN.md` (TaskID cell, Status `complete`); the coordinator's index was not edited. Last phase: landing is the swarm coordinator's (orch-soak-screen), not this session's.
 
 ### [P2] Medium
 

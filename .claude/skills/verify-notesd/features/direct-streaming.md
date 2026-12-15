@@ -104,6 +104,9 @@
 - Seek previews (seek-preview-thumbnails): with the pointer on the player's timeline, a box shows the time there
   and, where the session has one, the frame of the film at that point; the time alone over a gap or when the
   picture fails. See "Seek previews" below.
+- The soak screen: a torrent play asked with `screen: "soak"` (the owner's soak driver) plays in a second, hidden
+  Chrome and never touches the stream on screen, its state, the owner's queue or WARP under it. See "The soak screen"
+  below.
 
 ## How to get to it (user POV)
 Play on a stream (phase 9) or `/direct-stream <title>` (phase 7) opens the player page full screen in
@@ -838,6 +841,46 @@ the streaming Chrome. Underneath, both call `POST /api/stream/play` from the wal
 - A torrent still downloading: `NOTESD_STREAM_PREVIEWS=on TORRENT_FIXTURE_FILE=<a 25-minute MP4> $V up --torrent`, play
   it as a torrent, post position reports and read the previews every few seconds: `partial` cues only inside the
   map's `ranges`, and after a `closed` report the swarm empties while the previews route is still read.
+
+## The soak screen (`screen: "soak"`)
+- A torrent play asked with `screen: "soak"` (`POST /api/stream/play`, HTTP only; the owner's soak driver) opens its
+  player page in a second Chrome notesd starts itself (profile `notesd-soak-chrome`, port 9334, off-screen, muted),
+  never the streaming Chrome: the runner gets `open <url> --screen soak`, never `--fullscreen`. Its reports never make
+  it the stream on screen (`GET /api/movies/player` keeps the owner's stream, whose play log row is never `replaced`);
+  it is never in `starting` or `busy`, writes no `movie_plays` row, play event or watch state, pauses no download and
+  fetches no next episode; on its page's first report it records the title's `torrent` channel. Only a torrent
+  (`provider: "torrent"` or a `magnet`), else 400 `invalid_body`; `NOTESD_SOAK_SCREEN=off`: 503 `soak_off`. One soak
+  session at a time (a new one ends the last `replaced`). While the on-screen player reported a stall in the last 30 s,
+  or under 10 s of buffer while playing, a soak ask is 409 `soak_held` `screen_pressure` and a playing soak session is
+  ended `yielded`; on SSID `Employee` with a stream on screen, a soak ask that found no peer is 409 `soak_held`
+  `warp_frozen` and WARP is not switched. Its play log row has `soak`, and `shared_line` when a stream was on screen
+  during the ask; the health view leaves `shared_line` rows out. See `docs/guide/streaming.md` ("The soak screen").
+- Logic: `npx vitest run tests/unit/directStream/soakScreen.test.ts tests/unit/directStream/screenGuard.test.ts
+  tests/unit/directStream/ownerFirst.test.ts tests/unit/directStream/positionRoute.test.ts
+  tests/unit/directStream/playLog/log.test.ts tests/unit/directStream/playLogHealth.test.ts
+  tests/unit/directStream/torrent/subtitles/borrow.test.ts tests/unit/scripts/soakChrome.test.ts
+  web/src/stream/soakPage.test.tsx`; the tables: `npm run test:int -- tests/integration/directStream.playLog.int.test.ts
+  tests/integration/movies.streams.int.test.ts tests/integration/streamPlayLog.health.int.test.ts`.
+- Throwaway daemon (`$V up --direct-stream --torrent`; about two minutes, nothing billed):
+  `.claude/skills/verify-notesd/scripts/direct-stream/soak.sh RUN [play|held ...]`, ends with `soak: PASS (play held)`.
+  `play`: the owner's cloud stream on screen (its page's reports sent by the script every 5 s), then a soak ask for The
+  Dog Stars from the loopback seeder: 200 `{ok, page_url, session, attempts}`, one more open `open <url>/stream/<soak>?screen=soak
+  --screen soak` in `calls.jsonl`, `GET /api/movies/player` still the owner's session, no `movie_plays` row for the soak
+  session or title, the title's channel `torrent` with the session's info hash, the soak's `stream_play_log` row
+  `soak = true`, the owner's row still open. `held`: the owner's page reports a stall and 3 s of buffer, and a soak ask
+  is 409 `{error: "soak_held", reason: "screen_pressure"}` (what the driver waits out), with no open and no row.
+  `verify.sh` keeps `NOTESD_SOAK_SCREEN` on under `--direct-stream` (a caller's value passes through), so a run never
+  reads the owner's switch from `.env.local`; `NOTESD_SOAK_SCREEN=off $V up --direct-stream --torrent` answers 503
+  `soak_off`.
+- The second Chrome itself (`claude/streaming/direct/cli.mjs open --screen soak`, `soak-proof`) is proven by
+  `npx vitest run tests/unit/scripts` through the `evaluate` seam (no Chrome), and live only on the owner's machine:
+  `node claude/streaming/direct/cli.mjs soak-proof --seconds 60` starts the soak Chrome (never the streaming Chrome) and
+  passes at `played_ratio >= 0.95`. A throwaway daemon never starts a Chrome.
+- The soak driver (outside the repository, `~/mcp-notes-data/soak/soak.py`): `python3 ~/mcp-notes-data/soak/soak.py
+  --self-test` ends with `soak self-test: PASS`: the ask carries `screen: "soak"`, a held title is asked again after
+  the wait with no row and no count, `soak_off` and an older daemon's `invalid_body` stop it. It runs against a fake
+  daemon on loopback in a temporary folder and reads or writes none of the soak's files. Never run the driver itself
+  against a throwaway daemon: it reads TMDB and writes the owner's soak files and notes.
 
 ## The play log (`stream_play_log`)
 - One row per play ask whose title is known: answered (session, channel, provider, ask-to-answer time, a

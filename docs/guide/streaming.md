@@ -363,6 +363,8 @@ that talks to Chrome runs in Windows PowerShell, as with VLC.
   address matches a pattern, and prints the reply. Options bring the window to the front, make
   it full screen, close every tab that is not on the site, or close only the tabs on named hosts.
 - It never touches a Chrome it did not start, and never closes one.
+- A soak play (`screen: "soak"`) never comes here: it plays in a second Chrome notesd starts itself, with the profile
+  `notesd-soak-chrome` and port 9334, off-screen and muted (see [The soak screen](#the-soak-screen)).
 
 ## In the chat bar
 
@@ -1038,11 +1040,14 @@ at most every 30 s while the film plays, on a source switch and at the end. A pa
 for the stream on screen writes nothing: its counters wait in memory for the next write.
 
 A row is closed with how the play ended: `finished` (the film ended), `closed` (the page closed),
-`replaced` (another play's page took the screen), `expired` (the session ended in memory), or
-`restart` (the daemon started and found it open). A closed row whose page reports again is open
+`replaced` (another play's page took the screen, or a newer soak play took the soak screen), `expired`
+(the session ended in memory), `restart` (the daemon started and found it open), or `yielded` (a soak
+play that gave the line to the stream on screen). A closed row whose page reports again is open
 again. It also keeps the provider it ended on, the automatic and owner-asked source switches, the
 refreshes, why the daemon last moved it, and where the English subtitle came from (the stream, the
-cache, a subtitle from outside the stream, a torrent's subtitle tier, or none).
+cache, a subtitle from outside the stream, a torrent's subtitle tier, or none). A soak play's row
+says `soak`, and `shared_line` when a stream was on screen during its ask (see
+[The soak screen](#the-soak-screen)).
 
 ### Direct streaming answers
 
@@ -2157,6 +2162,8 @@ could not be played with what the cloud and the torrents answered. The wall's St
 torrent a play chooses. A failed ask whose every asked channel only answered `error` (every index or
 provider timed out or could not be reached: this machine's network, not the title) still counts as a failed
 ask, but never puts a title on the list of those that could not be played.
+A soak play measured while a stream was on screen (`shared_line`) is left out of every figure and of that list, and
+the answer counts how many were left out (`shared_line`): the line was shared, so it says nothing about the torrent.
 
 ### Reporting a stream bug: `/report-stream-bug`
 
@@ -2547,6 +2554,80 @@ Every swarm sent its file list through WARP within 12 s, with more peers connect
 25.9 MB in all without it, 45.6 MB with it. The BEP 15 scrape works through the tunnel: 16 trackers answered for all
 four hashes with WARP on, 15 with it off, with the same seeder counts. The rates are low both ways because a
 torrent soak shared the line; the comparison, not the speed, is the result.
+
+### The soak screen
+
+A torrent soak asks this machine for one torrent play after another, for hours: it finds out which titles a torrent
+plays here, puts them on the Stream side and fills the play log. Played on the screen, every soak title would replace
+what you are watching. A play that carries `screen: "soak"` (`POST /api/stream/play`; no tool takes it, the soak
+driver speaks HTTP) plays on the soak screen instead: the same player page, in a Chrome nobody sees.
+
+**The second Chrome.** notesd starts a second Chrome itself, with its own profile
+(`%LOCALAPPDATA%\notesd-soak-chrome`) and DevTools port 9334, through the same `cdp.ps1` (`-ProfileName`, `-Port`,
+`-Soak`). It is started with no window at all (`--no-startup-window`: a Chrome started with a window takes the
+foreground). Every soak tab is a background window of its own, opened beside the screen (to the right of every
+monitor) and put back there on every soak call, since Windows may move a window that is off every monitor. It is muted
+(`--mute-audio`), it may start a film without a click (`--autoplay-policy=no-user-gesture-required`), and Chrome's
+background throttling is off (`--disable-background-timer-throttling`, `--disable-renderer-backgrounding`,
+`--disable-backgrounding-occluded-windows`, `--disable-background-media-suspend`, native occlusion off), so a window
+nobody sees still plays at full speed and its first frame and stalls mean what they mean on screen.
+`claude/streaming/direct/cli.mjs open <url> --screen soak` navigates its tab and nothing else: no window is shown,
+focused or made full screen, and the streaming Chrome gets no command. `cdp.ps1 -Soak` refuses `-Show`, a window state,
+the tab-closing options, the streaming Chrome's profile and its port.
+
+**Only a torrent.** A soak play names the torrent (`provider: "torrent"`) or a magnet; anything else is 400
+`invalid_body`. Its page opens on a queue of its own, so it never waits behind the streaming Chrome's resolves and they
+never wait behind it.
+
+**What a soak play does not write.** Its page's reports never make it the stream on screen: `GET /api/movies/player`
+keeps your stream, and your play's row in the play log is never ended `replaced`. A soak play being started is not in
+`starting` and does not make the daemon `busy`, so a restart, the canary and the import never wait on the soak. It
+writes no `movie_plays` row, no play event and no watch state, never pauses a download and never fetches the next
+episode. It does record the title's `torrent` channel once its page first plays, so the title is listed on the Stream
+side: that is what the soak is for. One soak session at a time: a new soak play lets go of the last one's torrent and
+ends its row `replaced`. The soak page's address ends `?screen=soak`, and it says so when it asks to be carried on: a
+soak session the daemon lost in a restart is never carried on (403 `unknown_session`), so it never comes back as a
+play on screen; the driver asks for its next title. Nor does a soak page move to another episode (404 `no_episode`).
+
+**You go first.** A soak session's subtitle borrow (a cloud provider's English subtitle, which needs a resolve in the
+streaming Chrome) waits behind every resolve or open you asked for, and is skipped while a stream is on screen or one of
+your plays is being started.
+
+**WARP does not move under your stream.** On the office network (SSID `Employee`) a torrent ask whose every torrent sent
+no file list switches WARP on (see [Cloudflare WARP for torrents](#cloudflare-warp-for-torrents)), and every switch
+drops the machine's connections for a second or two. While a stream is on screen or a play is being started, a soak ask
+does not switch it: it answers 409 `soak_held` with reason `warp_frozen`. With nothing on screen it switches as any
+torrent play does, and a WARP switched on for a soak ask is put back off only once nothing is on screen or being
+started.
+
+**The soak yields the line.** The player page on screen sends how many seconds it has buffered (`buffer_s`) with each
+position report. While it reported a stall in the last 30 s, or under 10 s buffered while playing in its last report, a soak ask answers
+409 `soak_held` with reason `screen_pressure` and starts nothing, and a soak session already playing is ended at once:
+its torrent let go, its row ended `yielded`, and the session cannot be carried on. A held ask writes no play log row and
+no channel failure: it says nothing about the title.
+
+**The play log.** A soak play's row has `soak` set. A soak ask during which a stream was on screen or a play was being
+started, at any moment, also has `shared_line` set: the line was shared, so its time to the first frame and its stalls
+say nothing about the torrent. The [stream health](#stream-health) view leaves `shared_line` rows out of its figures and
+its could-not-be-played list and says how many it left out.
+
+**The driver.** The owner's soak driver (`soak.py`, kept outside the repository with the soak's own files) sends
+`screen: "soak"` with every ask. On 409 `soak_held` it waits, 30 s for `screen_pressure` and 120 s for `warp_frozen`,
+doubled for every hold in a row and at most 10 minutes a wait, then asks for the same title again: a held ask is no row
+in its log and does not move its count. A daemon that answers 503 `soak_off`, or 400 `invalid_body` naming `screen`
+(one older than the soak screen), stops it with a line in its status file; it never falls back to a play on screen.
+`python3 soak.py --self-test` proves this against a fake daemon.
+
+**Measured** on 2026-12-15: the risk is that Chrome throttles a window nobody sees, so the soak player would stall and
+make a good torrent look bad. `cli.mjs soak-proof --seconds 60` played a local clip (no torrent, no network: only the
+window is under test) in the soak Chrome's off-screen window and played 62.231 s of media in 62.51 s of wall time,
+99.6 % (it passes at 95 %), with 0 dropped frames and 3 stalls, one `waiting` at each of the clip's 3 loop restarts.
+The window was 1280 by 720 at x 3440, beside a screen 1440 wide: off-screen, not minimized, not focused, and `visible`
+to the page. This is a throttling proof, not a torrent comparison: a soak-screen play and an on-screen play of the same
+torrent were not compared. The record is `.workflows/plan/soak-screen/phase-1-proof.json`.
+
+**Off.** `NOTESD_SOAK_SCREEN=off` answers every soak play 503 `soak_off` and starts nothing; a play without `screen`
+is the same either way.
 
 ### The player page on a torrent
 
@@ -3187,6 +3268,7 @@ rule it states; the few that must never change are also in the repository's `CLA
   - A magnet the owner pasted plays that exact torrent with no index asked: `direct_stream_play`'s `magnet` arg → `DirectStreamService.magnetSession` → `TorrentSource.playMagnet`, which builds one candidate with `candidateFromMagnet` (info hash + `tr=` trackers + `dn` name) and runs it through the same open/probe/remux path. The owner still names the title (ref, poster, resume, original-language check); the original-language rule still refuses a dub or a non-video torrent (an OST). Only a pasted magnet is ever played — nothing is built or guessed.
   - A release whose index name reads as a dub is kept out of normal ranking but offered as `ranked.lastResort` (`find/rank.ts`): `TorrentSource.resolve` tries these in their own round only after every proper candidate fails, and the header probe decides by the real audio (a dual-audio file carrying the original plays; a true dub stays `dubbed`). The original audio track is always the one that plays: the remux maps it (`pickAudioStream`), and a directly-playable dual-audio file whose original is not the default is remuxed, or refused as `dubbed` when no remux can force it (`playsOriginalDirect` in `torrent/source.ts`).
   - Cloudflare WARP for torrents (`src/directStream/torrentWarp.ts`, `src/streaming/warp.ts` over `claude/streaming/warp.mjs`, the one place WARP and the SSID are read or switched): the owner switches WARP with the `warp` tool or `/warp`. A torrent ask (index or pasted magnet) where every torrent tried ended at `NO_FILE_LIST` (`noPeersAtAll`), on SSID `Employee` with WARP off, gains an attempt `WARP`: a hint, or with `TORRENT_WARP_AUTO` WARP on, the swarm failures forgotten (`TorrentSource.forgetNoPeers`) and one more ask, kept on only when that played. A torrent download the owner asked for gets the same one round (`downloads/warp.ts`), holds WARP while its torrent is in the swarm and lets go when it is done, paused, failed or cancelled; plays and downloads share one `WarpHolds`. Never for a cloud stream. `NOTESD_STREAM_WARP=off` (verify.sh pins it) builds none of it; the owner's switch works either way.
+  - The soak screen (`screen: "soak"`, torrent plays only): a second Chrome, profile `notesd-soak-chrome` on its own port (`SOAK_PROFILE`, `SOAK_PORT` in `claude/streaming/chrome.mjs`; `cdp.ps1 -Soak` starts it with `--no-startup-window`, opens each tab as a background window beside the screen, and refuses `-Show`, a window state and the tab-closing options), opened only by `direct/cli.mjs open <url> --screen soak`, which never calls `start()` and never sends the streaming Chrome a command. `DirectStreamService` opens a soak page on `soakChain`, never `serial()`; keeps one soak session at a time; leaves soak out of `starting()`, `torrentsOnScreen()` and `watched()`; and answers 503 `soak_off` when `NOTESD_SOAK_SCREEN` is off. The position route (`src/http/directStreamApi.ts`) never feeds `StreamLive` from a soak session, never ends another play `replaced` for it and never calls `recordPosition`: it records the title's `torrent` channel once (`MovieStreams.recordSoakChannel`, through `MoviesRepo`). The owner's jobs run before a soak's in `serial()` (`priority` `low`), and a soak session's subtitle borrow is skipped while `screenBusy()`. `ScreenWatch` (`src/directStream/screenWatch.ts`) says when a stream is on screen or being started and when the on-screen page is under pressure (a stall within 30 s, under 10 s buffered while playing): a soak ask is then 409 `soak_held` (`screen_pressure`, or `warp_frozen` instead of a WARP switch), a playing soak session is let go and ended `yielded`, and `WarpHolds.releaseSoak` (`src/directStream/torrentWarp.ts`) puts a WARP switched for a soak ask back only once nothing is on screen or being started. `PlayLog` writes `soak` and `shared_line` (`PlayLog.shared`), and the health view leaves `shared_line` rows out. A held ask writes no row and no channel failure. Tests reach the soak Chrome only through the injected runner and `evaluate` seams.
   - Torrents (`src/directStream/torrent/*`): `TorrentsRepo` is the only writer of `stream_torrents`. A torrent is in the swarm only while something uses it, and only its video and subtitle files are selected, read or served; nothing from a torrent is ever run. Tests use `DEFAULT_TORRENT_CONFIG` (off) or a fake engine; the real-engine test seeds over loopback with DHT and trackers off.
   - A remuxed film keeps one copy (`torrent/remuxOnly.ts`, `TorrentStreams.dropOriginals`): once a file's remux is whole and its torrent file whole, the original is deleted and its file entry marked `remuxed` (by `TorrentsRepo.remuxed`), never while the torrent is in the swarm or being opened, and never before the English text track inside the file is in a complete cue feed. A `remuxed` file is never selected again, its file route answers 410, a replay from disk plays its remux with the kept `probe.json`, and the audio cuts read the remux's segments through `withHlsSegments` (`remuxAudioInput`), never ffmpeg on the playlist alone.
   - Seek previews (`src/directStream/previews/`): the sources are listed in `sources.ts` and asked in the order provider, torrent, cache; each `PreviewSource.list` never throws, and the first list that is not `none` is the session's. A `LocalVideo.input` reads only what its `coverage()` said is on disk: never a fetch, a torrent `use`, a selected file or a wait for a piece. The builder runs one ffmpeg at a time, niced, from `NOTESD_FFMPEG_BIN`, writes a sheet to `*.part` and renames it, and gives a sheet up after a fixed number of tries; a failure is a missing picture and one log line, never a change to the play. `StreamPreviews.list` (`service.ts`) is the one place a session's `preview_rev` rises: it compares the list with the last one that session was given (a route read, a look on a position report, a made sheet, or a source's `changed(session)` all go through it), and the position answer never awaits a source; the page reads the previews again on the number in the session or the position answer. A provider's track is told by its name in `resolve.mjs` (`isThumbnailTrack`; `sniff.ps1` keeps no `.vtt` body) and proven by its cues in the daemon; its pictures go through the pass-through with the captured headers, as kind `image`, and never count in `deliveryByProvider`. No table: the sheets and their index are files beside the video. Tests inject the spawn, the paths, the fetch and the clock; `DEFAULT_DIRECT_STREAM_CONFIG` has previews off.
@@ -3238,6 +3320,7 @@ rule it states; the few that must never change are also in the repository's `CLA
 | `src/directStream/torrent/subtitles/whisper.ts`, `claude/streaming/torrent/whisper.py` | Whisper, the last subtitle tier of a torrent session: the tier, the ffmpeg audio cutter, the worker client and the faster-whisper worker |
 | `src/directStream/evidence.ts` | The stream evidence log, the pass-through's observer, snapshots |
 | `src/directStream/ahead.ts` | The next episode, fetched while one plays: when, from where, and how it gives way to the episode on screen |
+| `src/directStream/screenWatch.ts`, `claude/streaming/chrome.mjs` (`SOAK_PROFILE`, `SOAK_PORT`), `claude/streaming/direct/cli.mjs` (`open --screen soak`, `soak-proof`) | The soak screen: what is on screen or being started and the pressure on its line; the second Chrome and its proof run |
 | `src/directStream/downloads/`, `src/http/streamDownloadsApi.ts`, `web/src/components/movies/DownloadButton.tsx`, `web/src/lib/downloads.ts` | Downloads asked for: the queue (`service.ts`), the order (`plan.ts`), a season and its pack (`season.ts`), the round through WARP on the office network (`warp.ts`), `stream_downloads` (`repo.ts`); the `/api/stream/downloads` routes; the button, its menu and bar, and the page's polling |
 | `src/directStream/picture.ts` | The picture check: frames through ffmpeg, the model's verdict, the kept verdicts; `vetted` in `service.ts` resolves until one passes, waiting `CHECK_HEAD_MS` for a look when a page is waited for |
 | `src/directStream/torrent/candidates.ts`, `src/http/streamTorrentCandidatesApi.ts`, `web/src/components/movies/TorrentsModal.tsx` | The torrent candidates of a title and the blacklist: the rows and their tags, the `/api/stream/torrents` routes, the title page's list |
@@ -3270,6 +3353,11 @@ The feature map entry is `.claude/skills/verify-notesd/features/streaming.md`.
 - Direct streaming: the feature map entry is `.claude/skills/verify-notesd/features/direct-streaming.md`.
   `verify.sh up --direct-stream` drives it against a fake resolver and a fixture stream host, never
   a provider or Chrome; every other throwaway run has it off.
+- The soak screen: `scripts/direct-stream/soak.sh RUN` on `verify.sh up --direct-stream --torrent` (an owner's stream
+  on screen, then a soak ask through the fake CLI: `open --screen soak`, the owner's stream kept, no play row, the
+  `torrent` channel, `soak` in the play log; then a held ask); the second Chrome live by
+  `node claude/streaming/direct/cli.mjs soak-proof --seconds 60`; the driver by `python3 soak.py --self-test`. See the
+  feature map entry.
 - `/sync-subtitle`: `npx vitest run tests/unit/directStream/subtitleCheck tests/unit/mcp.subtitleCheckTools.test.ts`
   (a fake cutter and transcriber over a made-up film; a session and a download as subjects over real
   shelves in a temporary folder). The throwaway daemon has no Whisper, so the tool answers

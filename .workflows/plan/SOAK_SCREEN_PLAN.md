@@ -6,7 +6,7 @@
 **Worktree:** `/home/miftah/.worktrees/mcp-notes/soak-screen`
 **Branch:** `feature/soak-screen` (base: `origin/main` @ `4217d75`)
 **Phases:** 6
-**Status:** phase 5/6 complete
+**Status:** complete
 **Coordinator:** —
 
 ---
@@ -159,7 +159,7 @@ The `/analyze` arguments, verbatim:
 | 3 | The soak play target, kept off the screen | R1, R2, R3, R6 | `src/directStream`, `src/http`, `src/movies`, `web/src/stream` | 21 | 2 | HARD | `.workflows/plan/soak-screen/phase-3.md` | — | — |
 | 4 | The owner's play goes first | R3 | `src/directStream` | 17 | 3 | NORMAL | `.workflows/plan/soak-screen/phase-4.md` | P1-NOTES-SK04 | — |
 | 5 | Screen guard: WARP freeze and line yield | R4, R5 | `src/directStream`, `src/http`, `web/src/stream` | 20 | 2, 3, 4 | HARD | `.workflows/plan/soak-screen/phase-5.md` | P1-NOTES-SK05 | — |
-| 6 | Driver, guide, rules and the verify map | R6 | `docs`, `.claude/skills/verify-notesd`, soak driver | 6 | 1, 3, 5 | NORMAL | `.workflows/plan/soak-screen/phase-6.md` | — | — |
+| 6 | Driver, guide, rules and the verify map | R6 | `docs`, `.claude/skills/verify-notesd`, soak driver | 6 | 1, 3, 5 | NORMAL | `.workflows/plan/soak-screen/phase-6.md` | P1-NOTES-SK06 | — |
 
 Phases 2, 3 and 5 each serve more than one R. The couplings are real: one schema migration carries both the `soak` mark (R2) and the `shared_line` / `yielded` marks (R5); the soak target (R1) cannot ship without its separation from the screen (R2), since a soak session that counted as on screen would write the owner's state; and the soak's own open queue (R3.1) is how the target opens at all. Phases 3, 4 and 5 all edit `service.ts`, `directStreamApi.ts` / `start.ts` in that order, and each later plan quotes the earlier phase's result by symbol. Phase 3 also carries one line of R6 (`verify.sh`'s `NOTESD_SOAK_SCREEN` pass-through), because its own journeys and phase 5's J7 run throwaway daemons before phase 6 lands. File counts are after reconciliation (phase 1 +1: the proof record; phase 3 +7: the soak page's restart safety and the `verify.sh` line; phase 6 −1: that line; phase 2 counted per file: 25).
 
