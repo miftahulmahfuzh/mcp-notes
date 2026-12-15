@@ -1,0 +1,132 @@
+{
+  "branch": "feature/soak-screen",
+  "coordinator": "orch-soak-screen",
+  "coordinator_session_id": "90101356-fa52-4e77-a692-000fd7a43ab3",
+  "created": "2026-12-15T15:03:06+07:00",
+  "phases": [
+    {
+      "card": null,
+      "commit": null,
+      "depends_on": [],
+      "difficulty": "HARD",
+      "n": 1,
+      "note": null,
+      "package": "claude/streaming",
+      "plan": ".workflows/plan/soak-screen/phase-1.md",
+      "reported_at": null,
+      "satisfies": [
+        "R1"
+      ],
+      "status": "pending",
+      "task_id": null,
+      "title": "The soak Chrome"
+    },
+    {
+      "card": null,
+      "commit": null,
+      "depends_on": [],
+      "difficulty": "NORMAL",
+      "n": 2,
+      "note": null,
+      "package": "src/directStream/playLog`, `src/db",
+      "plan": ".workflows/plan/soak-screen/phase-2.md",
+      "reported_at": null,
+      "satisfies": [
+        "R2",
+        "R5"
+      ],
+      "status": "pending",
+      "task_id": null,
+      "title": "Play log marks: soak, shared line, yielded"
+    },
+    {
+      "card": null,
+      "commit": null,
+      "depends_on": [
+        2
+      ],
+      "difficulty": "HARD",
+      "n": 3,
+      "note": null,
+      "package": "src/directStream`, `src/http`, `src/movies`, `web/src/stream",
+      "plan": ".workflows/plan/soak-screen/phase-3.md",
+      "reported_at": null,
+      "satisfies": [
+        "R1",
+        "R2",
+        "R3",
+        "R6"
+      ],
+      "status": "pending",
+      "task_id": null,
+      "title": "The soak play target, kept off the screen"
+    },
+    {
+      "card": null,
+      "commit": null,
+      "depends_on": [
+        3
+      ],
+      "difficulty": "NORMAL",
+      "n": 4,
+      "note": null,
+      "package": "src/directStream",
+      "plan": ".workflows/plan/soak-screen/phase-4.md",
+      "reported_at": null,
+      "satisfies": [
+        "R3"
+      ],
+      "status": "pending",
+      "task_id": null,
+      "title": "The owner's play goes first"
+    },
+    {
+      "card": null,
+      "commit": null,
+      "depends_on": [
+        2,
+        3,
+        4
+      ],
+      "difficulty": "HARD",
+      "n": 5,
+      "note": null,
+      "package": "src/directStream`, `src/http`, `web/src/stream",
+      "plan": ".workflows/plan/soak-screen/phase-5.md",
+      "reported_at": null,
+      "satisfies": [
+        "R4",
+        "R5"
+      ],
+      "status": "pending",
+      "task_id": null,
+      "title": "Screen guard: WARP freeze and line yield"
+    },
+    {
+      "card": null,
+      "commit": null,
+      "depends_on": [
+        1,
+        3,
+        5
+      ],
+      "difficulty": "NORMAL",
+      "n": 6,
+      "note": null,
+      "package": "docs`, `.claude/skills/verify-notesd`, soak driver",
+      "plan": ".workflows/plan/soak-screen/phase-6.md",
+      "reported_at": null,
+      "satisfies": [
+        "R6"
+      ],
+      "status": "pending",
+      "task_id": null,
+      "title": "Driver, guide, rules and the verify map"
+    }
+  ],
+  "plan": "/home/miftah/mcp-notes/.workflows/orchestration/soak-screen/PLAN.md",
+  "repo": "/home/miftah/mcp-notes",
+  "slug": "soak-screen",
+  "updated": "2026-12-15T15:03:06+07:00",
+  "worktree": "/home/miftah/.worktrees/mcp-notes/soak-screen"
+}
