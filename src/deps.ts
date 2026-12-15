@@ -24,6 +24,7 @@ import type { TitleSubtitleShelf } from './directStream/titleSubtitles.js';
 import type { SubtitleSync } from './directStream/torrent/subtitles/synced.js';
 import type { WhisperTier, WorkerTranscriber } from './directStream/torrent/subtitles/whisper.js';
 import type { StreamLive } from './movies/streamLive.js';
+import type { ScreenWatch } from './directStream/screenWatch.js';
 import type { CanaryHandle } from './directStream/canary.js';
 import type { TrendingHandle } from './directStream/trending/job.js';
 import type { TrackerListsHandle } from './directStream/torrent/trackerLists.js';
@@ -140,6 +141,8 @@ export interface AppDeps {
   kickSummaries?: () => void;
   /** The stream on screen in the player page (src/movies/streamLive.ts); null or absent with the movie library off. */
   streamLive?: StreamLive | null;
+  /** The screen guard (src/directStream/screenWatch.ts): fed by the position route; null or absent without the library. */
+  screenWatch?: ScreenWatch | null;
   /**
    * Seek previews (src/directStream/previews/): sprite sheets of the films on this machine, made by one niced ffmpeg
    * and listed per stream session (GET /api/stream/sessions/:id/previews). Null or absent with

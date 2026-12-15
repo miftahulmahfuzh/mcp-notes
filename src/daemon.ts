@@ -142,6 +142,7 @@ export async function startDaemon(config: Config, options: StartDaemonOptions = 
     movieStories,
     genreGuides,
     streamLive: stream.streamLive,
+    screenWatch: stream.screenWatch,
     streamEvidence: stream.streamEvidence,
     playLog: stream.playLog,
   };

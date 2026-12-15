@@ -42,7 +42,7 @@ export async function playMagnet(ctx: SourceContext, ref: StreamRef, options: To
   if (candidate === null) {
     return { ok: false, error: 'no_source', attempts: [{ provider: 'Torrent: magnet', outcome: 'error', took_s: 0, detail: 'not a magnet link or a 40-character info hash' }] };
   }
-  const play: PlayFacts = { audioLang: options.audioLang, imdbId: options.imdbId, resumeS: options.resumeS ?? null, cloudTried: false };
+  const play: PlayFacts = { audioLang: options.audioLang, imdbId: options.imdbId, resumeS: options.resumeS ?? null, cloudTried: false, soak: options.soak === true };
   options.progress?.({ stage: `opening the torrent ${candidate.name}`, attempts: [] });
   // Asked beside the play, without joining anything: when the swarm sends nothing, the answer says how thin it is.
   const known = swarmCounts(opts, log, [candidate], TRACKER_PROBE_MS).then((counts) => counts.get(candidate.infoHash) ?? null);

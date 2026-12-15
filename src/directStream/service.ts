@@ -26,7 +26,8 @@ import { readMagnet } from './torrent/origins.js';
 import { namesCloud, namesTorrent, PREFERRED_TORRENT_HEIGHT, SUBTITLES_PENDING, TORRENT_PROVIDER, type TorrentSource, type TorrentResolve, type TorrentResolveOptions, type MagnetReport } from './torrent/source.js';
 import type { TorrentCandidateList } from './torrent/candidates.js';
 import type { TorrentMark, TorrentMarks } from './torrent/marks.js';
-import { TORRENT_WARP_AUTO, torrentThroughWarp, WARP_ATTEMPT, WarpHolds, type TorrentWarp } from './torrentWarp.js';
+import type { ScreenGuard } from './screenWatch.js';
+import { TORRENT_WARP_AUTO, torrentThroughWarp, WARP_ATTEMPT, WarpFrozen, WarpHolds, type TorrentWarp } from './torrentWarp.js';
 import type { WarpSwitch } from '../streaming/warp.js';
 import { downloadWarpOf, type DownloadWarp } from './downloads/warp.js';
 import type { SyncInput } from './torrent/subtitles/synced.js';
@@ -36,6 +37,7 @@ import {
   type RememberedChannel,
   isEnglish,
   refLabel,
+  soakHeld,
   toStreamRef,
   type ManifestKind,
   type ResolveAttempt,
@@ -274,6 +276,30 @@ export interface PendingPlay {
 interface PlayTrack {
   stage: string;
   attempts: ResolveAttempt[];
+  /**
+   * A soak play (`screen: 'soak'`). `begin` hands its PlayInFlight down as the `track` of the play, so everything below
+   * it (the torrent source's options, WARP) reads `track?.soak === true`; unset: an owner's play.
+   */
+  soak?: boolean;
+  /**
+   * A soak play the stream on screen took the line from while it was being started (yieldToScreen): it ends with this
+   * error before its page opens, or right after, and writes no play-log row. Unset or null: it goes on.
+   */
+  held?: DirectStreamError | null;
+}
+
+/** How a play is asked for (`play`, `playWithin`). */
+export interface PlayOptions {
+  resumeS?: number | null;
+  /** A provider's name, or `torrent` / `cloud` (the codenames' kinds): only that one is asked. */
+  provider?: string | null;
+  /** A magnet link or a bare info hash the owner pasted: only that torrent is opened. */
+  magnet?: string | null;
+  /**
+   * `soak`: the torrent soak's play. Its page opens in the soak Chrome (`open <url> --screen soak`) on a queue of its own,
+   * and the session never counts as the stream on screen (StreamScreen). Only with the torrents or a magnet named.
+   */
+  screen?: 'soak' | null;
 }
 
 interface PlayInFlight extends PlayTrack {
@@ -289,6 +315,8 @@ interface PlayInFlight extends PlayTrack {
   failed: boolean;
   /** The title's name is being read. */
   naming: boolean;
+  /** A soak play (`screen: 'soak'`): never listed in `starting`, so it never makes the daemon busy. */
+  soak: boolean;
 }
 
 /** A play whose page was opened still counts as starting this long, unless its page reports first. */
@@ -297,6 +325,12 @@ export const PLAY_PAGE_GRACE_MS = 30_000;
 export const PLAY_OUTCOME_KEEP_MS = 10 * 60_000;
 /** At most this many such outcomes are kept; the oldest goes first. */
 export const PLAY_OUTCOMES_MAX = 50;
+
+/** What a soak play held for the stream on screen answers. */
+export const SCREEN_PRESSURE_HELD = 'The stream on screen stalled within the last 30 s or is short of buffer: the soak play is held; ask again later.';
+
+/** A job's place in the streaming Chrome's queue (serial): `low` waits while any `normal` job waits. */
+type SerialPriority = 'normal' | 'low';
 
 export interface SyncSeedResult {
   total: number;
@@ -370,6 +404,22 @@ export interface DirectStreamServiceOptions {
    * or unset: nothing is logged.
    */
   playLog?: PlayLogSink | null;
+  /**
+   * True while a stream other than a soak play is on screen or an owner's play is being started: a soak session's
+   * subtitle borrow is then not asked (torrent/subtitles/borrow.ts). Unset: never busy.
+   */
+  screenBusy?: () => boolean;
+  /**
+   * The soak screen (NOTESD_SOAK_SCREEN): true lets a torrent play ask for `screen: 'soak'`. Unset or false: such a
+   * play throws `soak_off` and starts nothing.
+   */
+  soakScreen?: boolean;
+  /**
+   * The screen guard (screenWatch.ts): a soak play is held while the stream on screen stalls or runs short of buffer,
+   * WARP is never switched for a soak ask while a stream is on screen or a play is being started, and the soak sessions
+   * playing give way when the stream on screen starts to stall. Null or unset: a soak play is as any torrent play.
+   */
+  screenWatch?: ScreenGuard | null;
 }
 
 const messageOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
@@ -402,10 +452,13 @@ function magnetKey(magnet: string): string {
   }
 }
 
-/** One play in flight per title (a film, an episode), named provider and pasted magnet: another magnet for the same title is another play. */
-export function playKey(ref: StreamRef, provider: string | null, magnet: string | null = null): string {
+/**
+ * One play in flight per title (a film, an episode), named provider, pasted magnet and screen: another magnet for the same
+ * title is another play, and a soak play of a title is never joined to the owner's play of it.
+ */
+export function playKey(ref: StreamRef, provider: string | null, magnet: string | null = null, screen: 'soak' | null = null): string {
   const title = `${ref.kind}-${ref.tmdbId}${ref.kind === 'tv' ? `-${ref.season}-${ref.episode}` : ''}`;
-  return `${title}|${(provider ?? '').trim().toLowerCase()}${magnet === null ? '' : `|${magnetKey(magnet)}`}`;
+  return `${title}|${(provider ?? '').trim().toLowerCase()}${magnet === null ? '' : `|${magnetKey(magnet)}`}${screen === null ? '' : `|${screen}`}`;
 }
 
 /** True when what is remembered was a play of this very film or episode: its torrent holds the file asked for. */
@@ -483,6 +536,8 @@ export interface ContinueFrom {
   infoHash?: string | null;
   /** Where the film is, in seconds: the new session starts there. */
   positionS?: number | null;
+  /** `soak`: the page is a soak page (`?screen=soak`). A soak session this daemon no longer holds is never carried on. */
+  screen?: 'soak' | null;
 }
 
 /** A local subtitle (a cache's file, a torrent's file or cue feed) as the page reads it. */
@@ -500,9 +555,9 @@ function localSubtitle(view: CacheSubtitleView): SessionSubtitle {
 
 /**
  * Direct streaming on this host: the registry, resolves through the resolver CLI, sessions and the
- * pass-through. Every resolve and every `open` runs one at a time, since they share the one streaming
- * Chrome. Held in AppDeps.directStream; the routes (src/http/directStreamApi.ts) and the tools
- * (phase 7, 8) call it.
+ * pass-through. Every resolve and every `open` of the streaming Chrome runs one at a time, since they share it; a soak
+ * page opens in the soak Chrome on a queue of its own. Held in AppDeps.directStream; the routes
+ * (src/http/directStreamApi.ts) and the tools (phase 7, 8) call it.
  */
 export class DirectStreamService {
   private readonly repo: DirectStreamRepo;
@@ -512,7 +567,15 @@ export class DirectStreamService {
   private readonly log: (line: string) => void;
   private readonly fetchImpl: FetchLike;
   private readonly evidence: EvidenceSink | null;
-  private chain: Promise<void> = Promise.resolve();
+  /** The jobs waiting for the streaming Chrome, in the order they were asked (serial). */
+  private readonly serialWaiting: { priority: SerialPriority; start: () => void }[] = [];
+  /** True while a job of serial() runs: one at a time through the one streaming Chrome. */
+  private serialRunning = false;
+  /**
+   * The soak Chrome's queue: one soak page opened at a time (its one tab), never on `serial`, so a soak open never waits
+   * behind a resolve of the streaming Chrome and never holds one up.
+   */
+  private soakChain: Promise<void> = Promise.resolve();
   /** The running /update-cloud-source, if any: one at a time through the one streaming Chrome. */
   private updatingSource: Promise<UpdateSourceAnswer> | null = null;
   /** Runs sweepTorrents every minute while a torrent session holds its torrent. */
@@ -526,12 +589,17 @@ export class DirectStreamService {
   private readonly continuing = new Map<string, Promise<StreamSession>>();
   /** The torrent asks holding WARP on (torrentWarp.ts): the last to let go puts back what this service switched on. */
   private readonly warpHolds: WarpHolds | null;
+  /** The soak plays being started (their PlayInFlight), so the yield can hold each from outside the play (yieldToScreen). */
+  private readonly soakAsks = new Set<PlayTrack>();
+  /** The soak sessions that gave the line to the stream on screen: never carried on (continueSession). */
+  private readonly yielded = new Set<string>();
   /** The next episode, fetched while this one plays; null when the daemon does not (ahead.ts). */
   private readonly ahead: EpisodeAhead | null;
 
   constructor(private readonly opts: DirectStreamServiceOptions) {
     this.repo = opts.repo;
-    this.warpHolds = opts.warp == null ? null : new WarpHolds(opts.warp.switch);
+    this.warpHolds =
+      opts.warp == null ? null : new WarpHolds(opts.warp.switch, { ...(opts.warp.putBackEvery === undefined ? {} : { every: opts.warp.putBackEvery }), log: (line) => this.log(line) });
     this.runner = opts.runner;
     this.now = opts.now ?? (() => new Date());
     this.sessions = opts.sessions ?? new SessionStore(this.now);
@@ -543,6 +611,8 @@ export class DirectStreamService {
     // A session the store drops closes its play log row (`expired`), unless its page closed it first.
     this.sessions.onEnd((session) => this.opts.playLog?.ended(session, 'expired'));
     this.ahead = opts.ahead === true ? this.buildAhead() : null;
+    // The stream on screen starts to stall or runs short of buffer: the soak gives way.
+    opts.screenWatch?.onPressure(() => this.yieldToScreen());
   }
 
   private buildAhead(): EpisodeAhead {
@@ -589,11 +659,12 @@ export class DirectStreamService {
 
   /**
    * A position report of the session's page (the position route): an episode that is really being watched has
-   * its next one fetched to this machine (ahead.ts). Nothing without `ahead`, for a film, or for an unknown id.
+   * its next one fetched to this machine (ahead.ts). Nothing without `ahead`, for a film, for an unknown id, or for a
+   * soak session (nobody watches it).
    */
   watched(id: string, report: AheadReport): void {
     const session = this.ahead === null ? null : this.sessions.peek(id);
-    if (session === null) return;
+    if (session === null || session.screen === 'soak') return;
     // A cache holds HLS and plain files: a DASH stream's next episode would most likely resolve to the same provider.
     const cacheable = session.cache !== null || session.source.manifest_kind !== 'dash';
     this.ahead?.watched({ id: session.id, ref: session.ref, via: session.torrent !== null ? 'torrent' : 'cloud', cacheable }, report);
@@ -611,11 +682,12 @@ export class DirectStreamService {
 
   /**
    * The info hashes of the torrents stream sessions hold in the swarm now: a play from a torrent, on screen or being
-   * reloaded. A replay from disk holds none (it joins no swarm). Downloads give way to these (play first).
+   * reloaded. A replay from disk holds none (it joins no swarm), and a soak session is never on screen. Downloads give
+   * way to these (play first).
    */
   torrentsOnScreen(): string[] {
     const out: string[] = [];
-    for (const session of this.sessions.live()) if (session.torrent !== null && session.torrent.held) out.push(session.torrent.infoHash);
+    for (const session of this.sessions.live()) if (session.screen !== 'soak' && session.torrent !== null && session.torrent.held) out.push(session.torrent.infoHash);
     return out;
   }
 
@@ -642,7 +714,7 @@ export class DirectStreamService {
    * has run before this returns or throws. Always resolves: a cache is `play`'s business, and
    * `subtitleText` needs a resolved source.
    */
-  async resolve(input: StreamRefInput, options: { resumeS?: number | null; deadlineS?: number; only?: string; vet?: boolean; waiting?: boolean; skip?: readonly string[] } = {}): Promise<StreamSession> {
+  async resolve(input: StreamRefInput, options: { resumeS?: number | null; deadlineS?: number; only?: string; vet?: boolean; waiting?: boolean; skip?: readonly string[]; low?: boolean } = {}): Promise<StreamSession> {
     const ref = toStreamRef(input);
     const left = options.skip ?? [];
     // Something is about to be watched or kept: not of a title that is not out yet.
@@ -650,11 +722,12 @@ export class DirectStreamService {
     // `vet`: something is about to be watched or kept (a play, a cache), so the stream is looked at (picture.ts,
     // audioLang.ts). Not for a provider the owner named, and not for a resolve that only reads a subtitle.
     // `waiting`: somebody waits for the player page, so the checks get CHECK_HEAD_MS and finish behind the play.
+    // `low`: only a resolve that reads a subtitle for a soak play (subtitleText): it waits behind every owner's job.
     const vet = options.vet === true && options.only === undefined;
     const headMs = options.waiting === true ? (this.opts.checkHeadMs ?? CHECK_HEAD_MS) : null;
     const { out, late } = vet
       ? await this.vetted(ref, left, (skip, later) => (later ? this.resolveQuietly(ref, skip) : this.resolveSource(ref, options.deadlineS, skip)), headMs)
-      : { out: await this.resolveSource(ref, options.deadlineS, left, options.only), late: null };
+      : { out: await this.resolveSource(ref, options.deadlineS, left, options.only, options.low === true ? 'low' : 'normal'), late: null };
     const resumeS = await this.startAt(ref, options.resumeS ?? null);
     const session = this.sessions.create(ref, out.source, out.attempts, resumeS, await this.audioLang(ref));
     safeRecord(this.evidence, sessionRecord(session, 'created', null));
@@ -672,10 +745,13 @@ export class DirectStreamService {
   /**
    * Opens this daemon's player page for the title full screen in the streaming Chrome. This host's
    * cache of the title (phase 5), when it can be played (`playable`), makes the session with no
-   * resolve; otherwise the title is resolved first, as before.
+   * resolve; otherwise the title is resolved first, as before. `screen: 'soak'`: a torrent's page in the soak Chrome.
    */
-  async play(input: StreamRefInput, options: { resumeS?: number | null; provider?: string | null; magnet?: string | null } = {}): Promise<PlayAnswer> {
-    return this.begin(toStreamRef(input), options).promise;
+  async play(input: StreamRefInput, options: PlayOptions = {}): Promise<PlayAnswer> {
+    const ref = toStreamRef(input);
+    this.checkSoak(options);
+    this.holdForScreen(ref, options);
+    return this.begin(ref, options).promise;
   }
 
   /**
@@ -683,9 +759,11 @@ export class DirectStreamService {
    * 60 s) gets `pending` with the stage and the attempts so far instead of nothing. The play goes on in the daemon
    * and opens the player by itself; the same call again joins it, or reads its outcome once it has one.
    */
-  async playWithin(input: StreamRefInput, options: { resumeS?: number | null; provider?: string | null; magnet?: string | null }, waitMs: number): Promise<{ pending: false; result: PlayAnswer } | PendingPlay> {
+  async playWithin(input: StreamRefInput, options: PlayOptions, waitMs: number): Promise<{ pending: false; result: PlayAnswer } | PendingPlay> {
     const ref = toStreamRef(input);
-    const key = playKey(ref, options.provider ?? null, options.magnet ?? null);
+    this.checkSoak(options);
+    this.holdForScreen(ref, options);
+    const key = playKey(ref, options.provider ?? null, options.magnet ?? null, options.screen ?? null);
     this.sweepOutcomes();
     const kept = this.outcomes.get(key);
     if (kept !== undefined && !this.inFlightNow(key)) {
@@ -724,8 +802,37 @@ export class DirectStreamService {
   }
 
   /**
+   * A soak play (`screen: 'soak'`) while the soak screen is off (NOTESD_SOAK_SCREEN=off): throws `soak_off`. The play
+   * route calls it before anything is written (the title's audio language), and every play checks it again.
+   */
+  refuseSoakOff(options: Pick<PlayOptions, 'screen'>): void {
+    if ((options.screen ?? null) === 'soak' && this.opts.soakScreen !== true) {
+      throw new DirectStreamError('soak_off', 'The soak screen is off on this machine (NOTESD_SOAK_SCREEN=off).');
+    }
+  }
+
+  /**
+   * `refuseSoakOff`, and a soak play that names neither the torrents nor a magnet: the route answers that 400
+   * (`playBody`), so reaching it here is a caller's bug, never a play to start (it would ask the streaming Chrome).
+   */
+  private checkSoak(options: PlayOptions): void {
+    this.refuseSoakOff(options);
+    if ((options.screen ?? null) === 'soak' && (options.magnet ?? null) === null && !namesTorrent(options.provider)) {
+      throw new Error('direct stream: a soak play names the torrents or a magnet');
+    }
+  }
+
+  /** A soak play while the stream on screen stalled within the last 30 s or is short of buffer: held, nothing starts. */
+  private holdForScreen(ref: StreamRef, options: PlayOptions): void {
+    if (options.screen !== 'soak' || this.opts.screenWatch?.pressure() !== true) return;
+    this.log(`[notesd] direct stream: soak play of ${refLabel(ref)} held: the stream on screen stalled or is short of buffer`);
+    throw soakHeld('screen_pressure', SCREEN_PRESSURE_HELD);
+  }
+
+  /**
    * The plays being started now: asked for and not answered yet, or opened within PLAY_PAGE_GRACE_MS with a page
-   * that does not report yet (`onScreen` is the session the stream on screen belongs to).
+   * that does not report yet (`onScreen` is the session the stream on screen belongs to). A soak play is never listed:
+   * it is never for the screen, so it keeps nothing busy (a restart, the canary, the import's restart wait).
    */
   starting(onScreen: string | null = null): StartingPlay[] {
     const now = this.now().getTime();
@@ -735,6 +842,7 @@ export class DirectStreamService {
         this.inFlight.delete(key);
         continue;
       }
+      if (e.soak) continue;
       this.nameIt(e);
       out.push({
         kind: e.ref.kind,
@@ -748,6 +856,11 @@ export class DirectStreamService {
       });
     }
     return out;
+  }
+
+  /** True while a stream other than a soak play is on screen or an owner's play is being started (`screenBusy`); false without it. */
+  screenBusy(): boolean {
+    return this.opts.screenBusy?.() === true;
   }
 
   /** Reads the title's name for a play in flight that still shows its TMDB reference (a title not stored when the play began). */
@@ -767,9 +880,10 @@ export class DirectStreamService {
   }
 
   /** The play of `ref` in flight, or a new one. Its promise is the play's answer; a rejection nobody waits for is logged, not thrown away. */
-  private begin(ref: StreamRef, options: { resumeS?: number | null; provider?: string | null; magnet?: string | null }): PlayInFlight {
+  private begin(ref: StreamRef, options: PlayOptions): PlayInFlight {
     const provider = options.provider ?? null;
-    const key = playKey(ref, provider, options.magnet ?? null);
+    const soak = options.screen === 'soak';
+    const key = playKey(ref, provider, options.magnet ?? null, soak ? 'soak' : null);
     const running = this.inFlight.get(key);
     if (running !== undefined && this.inFlightNow(key)) return running;
     const entry: PlayInFlight = {
@@ -784,32 +898,43 @@ export class DirectStreamService {
       opened: null,
       failed: false,
       naming: false,
+      soak,
     };
-    // The play log's row of this ask (playLog/): written behind the answer, never part of it.
-    const ask: PlayAsk = { at: entry.since, via: 'play', ref, asked: askedOf(provider, options.magnet ?? null) };
+    // The play log's row of this ask (playLog/): written behind the answer, never part of it. A soak ask's row says so.
+    const ask: PlayAsk = { at: entry.since, via: 'play', ref, asked: askedOf(provider, options.magnet ?? null), ...(soak ? { soak: true } : {}) };
+    // A soak ask's row says whether the screen was busy at any time since it was asked (shared_line).
+    const logged = (): PlayAsk => (soak ? this.soakAsk(ask) : ask);
+    if (soak) this.soakAsks.add(entry);
     this.nameIt(entry);
-    entry.promise = this.playNow(ref, options, entry).then(
+    entry.promise = this.playNow(ref, options, entry)
+      .then((result) => this.unlessHeld(entry, result))
+      .then(
       (result) => {
+        this.opts.screenWatch?.busy(); // a sample while an owner's play is still listed as starting
+        this.soakAsks.delete(entry);
         if (isSitePlay(result)) {
           // A streaming site's own player plays it: no page of this daemon will report, so the play is no longer starting.
           entry.opened = { sessionId: '', at: this.now().getTime() };
           entry.stage = `playing on ${result.site}`;
           if (this.inFlight.get(key) === entry) this.inFlight.delete(key);
-          this.opts.playLog?.site(ask, result.site);
+          this.opts.playLog?.site(logged(), result.site);
         } else {
           entry.opened = { sessionId: result.session.session_id, at: this.now().getTime() };
           entry.stage = 'opened: waiting for the player page';
           const session = this.sessions.peek(result.session.session_id);
-          if (session !== null) this.opts.playLog?.answered(ask, session);
+          if (session !== null) this.opts.playLog?.answered(logged(), session);
         }
         if (entry.waited) this.keepOutcome(key, result, null);
         return result;
       },
       (err: unknown) => {
+        this.opts.screenWatch?.busy(); // a sample before the play stops counting as starting
+        this.soakAsks.delete(entry);
         entry.failed = true;
         if (this.inFlight.get(key) === entry) this.inFlight.delete(key);
         this.logFailedPlay(entry, err);
-        this.opts.playLog?.failed(ask, err);
+        // A held soak ask says nothing of its title: no row.
+        if (!(err instanceof DirectStreamError && err.code === 'soak_held')) this.opts.playLog?.failed(logged(), err);
         if (entry.waited) this.keepOutcome(key, null, err);
         throw err;
       },
@@ -817,7 +942,66 @@ export class DirectStreamService {
     // A caller answered `pending` no longer waits: the failure was logged above.
     entry.promise.catch(() => undefined);
     this.inFlight.set(key, entry);
+    this.opts.screenWatch?.busy(); // a sample of the screen as the ask begins (an owner's ask is starting now)
     return entry;
+  }
+
+  /** A soak ask as its row is written: `sharedLine` when a stream was on screen or a play was being started since it was asked. */
+  private soakAsk(ask: PlayAsk): PlayAsk {
+    const screen = this.opts.screenWatch ?? null;
+    return screen === null ? ask : { ...ask, sharedLine: screen.busySince(ask.at) };
+  }
+
+  /** A soak play held while it was being started, whose page opened anyway: the session ends and the hold is thrown. */
+  private unlessHeld(track: PlayTrack, result: PlayAnswer): PlayAnswer {
+    const held = track.held ?? null;
+    if (held === null) return result;
+    if (!isSitePlay(result)) this.dropHeld(result.session.session_id);
+    throw held;
+  }
+
+  /** Ends a held soak play's session (its torrent let go by the store's end listener) and refuses to carry it on. */
+  private dropHeld(sessionId: string): void {
+    this.rememberYielded(sessionId);
+    const session = this.sessions.peek(sessionId);
+    if (session !== null) this.sessions.end(session);
+  }
+
+  private rememberYielded(sessionId: string): void {
+    this.yielded.add(sessionId);
+    if (this.yielded.size > MAX_SESSIONS) this.yielded.delete(this.yielded.values().next().value as string);
+  }
+
+  /**
+   * The stream on screen started to stall or ran short of buffer (ScreenWatch.onPressure). Every soak play being
+   * started is held (it ends with `soak_held` / `screen_pressure` before its page opens). Every soak session holding a
+   * torrent gives way: the torrent is let go, the session ends, and its row is ended `yielded`.
+   */
+  private yieldToScreen(): void {
+    let held = 0;
+    for (const track of this.soakAsks) {
+      if (track.held != null) continue;
+      track.held = soakHeld('screen_pressure', SCREEN_PRESSURE_HELD, [...track.attempts]);
+      held += 1;
+    }
+    let gave = 0;
+    for (const session of this.sessions.live()) {
+      if (session.screen !== 'soak' || session.torrent === null || !session.torrent.held) continue;
+      this.yieldSession(session);
+      gave += 1;
+    }
+    if (held + gave > 0) this.log(`[notesd] direct stream: the stream on screen stalled or ran short of buffer: ${gave} soak play(s) gave way, ${held} held`);
+  }
+
+  private yieldSession(session: StreamSession): void {
+    this.rememberYielded(session.id);
+    // Its play is no longer being started, nor is a kept outcome of it an answer.
+    for (const [key, e] of this.inFlight) if (e.opened?.sessionId === session.id) this.inFlight.delete(key);
+    for (const [key, kept] of this.outcomes) if (kept.result !== null && !isSitePlay(kept.result) && kept.result.session.session_id === session.id) this.outcomes.delete(key);
+    // `yielded` first: the store's end listener then finds the row closed and writes no `expired`.
+    this.opts.playLog?.ended(session, 'yielded');
+    this.sessions.end(session);
+    this.log(`[notesd] direct stream: the soak play of ${refLabel(session.ref)} gave the line to the stream on screen: its torrent ${session.torrent?.name ?? ''} is let go and the session ended`);
   }
 
   /** Keeps the outcome of a play answered `pending` for its next ask: for PLAY_OUTCOME_KEEP_MS, and never more than PLAY_OUTCOMES_MAX of them. */
@@ -858,10 +1042,11 @@ export class DirectStreamService {
    * The play: direct streaming, and when that found nothing to play and no source was named, the streaming sites
    * (`siteFallback`). It runs inside the play in flight, so a caller answered `pending` gets the site's outcome on its
    * next ask, a second ask joins it, and `starting()` lists the play until a site's player starts or every site failed.
+   * A soak play never goes to a site (it names the torrents or a magnet anyway).
    */
-  private async playNow(ref: StreamRef, options: { resumeS?: number | null; provider?: string | null; magnet?: string | null }, track: PlayTrack): Promise<PlayAnswer> {
+  private async playNow(ref: StreamRef, options: PlayOptions, track: PlayTrack): Promise<PlayAnswer> {
     const fallback = this.opts.siteFallback ?? null;
-    if (fallback === null || (options.provider ?? null) !== null || (options.magnet ?? null) !== null) return this.playDirect(ref, options, track);
+    if (fallback === null || options.screen === 'soak' || (options.provider ?? null) !== null || (options.magnet ?? null) !== null) return this.playDirect(ref, options, track);
     try {
       return await this.playDirect(ref, options, track);
     } catch (err) {
@@ -895,11 +1080,12 @@ export class DirectStreamService {
     return { ...played, attempts };
   }
 
-  private async playDirect(ref: StreamRef, options: { resumeS?: number | null; provider?: string | null; magnet?: string | null }, track: PlayTrack): Promise<PlayResult> {
+  private async playDirect(ref: StreamRef, options: PlayOptions, track: PlayTrack): Promise<PlayResult> {
     const resumeS = options.resumeS ?? null;
     // The owner named a provider ("stream it from VidLink"): only that one is asked, and a cache is passed over.
     // "torrent" asks the torrent source alone: a finished download on this machine first, else the swarm.
     // "cloud" asks the cloud providers alone: this host's stream cache first, and never a torrent, on disk or in the swarm.
+    // A soak play (checkSoak) is always one of the first two: it never reads the stream cache or asks the streaming Chrome.
     const only = options.provider ?? null;
     const magnet = options.magnet ?? null;
     // A magnet is the owner's own word for what to play; anything else of a title not out yet is a trailer or a fake.
@@ -909,15 +1095,23 @@ export class DirectStreamService {
     // The owner pasted a magnet: only that torrent is opened, for the title they named. No index, no cache.
     if (magnet !== null) session = await this.magnetSession(ref, resumeS, magnet, track, true);
     else if (only === null) session = await this.sessionFor(ref, resumeS, track);
-    else if (namesTorrent(only)) session = (await this.diskSession(ref, resumeS)) ?? (await this.torrentAgain(ref, resumeS, track));
+    // A soak play's replay from disk tells its subtitle chain so (its borrow waits behind the owner's jobs).
+    else if (namesTorrent(only)) session = (await this.diskSession(ref, resumeS, options.screen === 'soak')) ?? (await this.torrentAgain(ref, resumeS, track));
     else if (namesCloud(only)) session = (await this.cachedSession(ref, resumeS)) ?? (await this.cloudAgain(ref, resumeS, track));
     else session = await this.cloudSession(ref, { resumeS, only }, track);
+    // The soak's play: its page opens in the soak Chrome, and nothing that reads the stream on screen sees it.
+    if (options.screen === 'soak') session.screen = 'soak';
     // Where an automatic move may take the play: nowhere for a provider named, within the kind for a codename or a magnet.
     session.lock = magnet !== null || (only !== null && namesTorrent(only)) ? 'torrent' : only === null ? null : namesCloud(only) ? 'cloud' : 'provider';
     // The owner's own torrent: a dub heard in it is reported, and the play stays on it.
     if (magnet !== null) session.pastedTorrent = session.torrent?.infoHash ?? null;
     track.stage = 'opening the player page';
     track.attempts = session.attempts;
+    // The stream on screen took the line while this soak play was being started: its page never opens.
+    if (track.held != null) {
+      this.dropHeld(session.id);
+      throw track.held;
+    }
     return this.openPage(session);
   }
 
@@ -1106,6 +1300,8 @@ export class DirectStreamService {
     const namesHook = this.opts.hooks?.titleNames;
     const names = namesHook === undefined ? null : await this.hookValue('titleNames', () => namesHook(ref));
     const startS = await this.startAt(ref, resumeS);
+    // A soak play (phase 3's PlayTrack.soak): its subtitle borrow waits behind the owner's jobs, and is skipped while the screen is busy.
+    const soak = track?.soak === true;
     // Never inside serial(): the cloud resolve above has returned, and phase 6's borrow tier queues on serial().
     const before = cloud?.attempts ?? [];
     if (track !== null) track.attempts = [...before];
@@ -1116,6 +1312,8 @@ export class DirectStreamService {
         names,
         resumeS: startS,
         cloudTried: cloud !== null && cloud.code === 'no_source',
+        // A soak play's subtitle borrow waits behind the owner's jobs, and is skipped while the screen is busy.
+        ...(soak ? { soak: true } : {}),
         ...(track === null
           ? {}
           : {
@@ -1135,13 +1333,16 @@ export class DirectStreamService {
         imdbId,
         names,
         resumeS: startS,
+        ...(soak ? { soak: true } : {}),
         ...(track === null ? {} : { progress: (p) => { track.stage = p.stage; track.attempts = [...before, ...found.attempts, ...p.attempts]; } }),
       });
       return { ...last, attempts: [...found.attempts, ...last.attempts] };
     };
-    const out = await this.throughWarp(ref, await ask(), ask);
+    const out = await this.throughWarp(ref, await ask(), ask, soak);
     const attempts = [...before, ...out.attempts];
     if (!out.ok) {
+      // A soak play held while it was being started: its failure says nothing of the title (no channel failure, no row).
+      if (track?.held != null) throw track.held;
       await this.failed(ref, 'torrent');
       if (cloud !== null && cloud.code === 'resolve_failed') {
         throw new DirectStreamError('resolve_failed', cloud.message, { ...(cloud.reason === null ? {} : { reason: cloud.reason }), attempts });
@@ -1169,6 +1370,8 @@ export class DirectStreamService {
     const namesHook = this.opts.hooks?.titleNames;
     const names = namesHook === undefined ? null : await this.hookValue('titleNames', () => namesHook(ref));
     const startS = await this.startAt(ref, resumeS);
+    // A soak play (phase 3's PlayTrack.soak): its subtitle borrow waits behind the owner's jobs, and is skipped while the screen is busy.
+    const soak = track?.soak === true;
     const ask = (): Promise<TorrentResolve> =>
       source.playMagnet(ref, {
         magnet,
@@ -1177,9 +1380,11 @@ export class DirectStreamService {
         imdbId,
         names,
         resumeS: startS,
+        ...(soak ? { soak: true } : {}),
         ...(track === null ? {} : { progress: (p) => { track.stage = p.stage; track.attempts = [...p.attempts]; } }),
       });
-    const out = await this.throughWarp(ref, await ask(), ask);
+    const out = await this.throughWarp(ref, await ask(), ask, soak);
+    if (!out.ok && track?.held != null) throw track.held;
     if (!out.ok) throw new DirectStreamError('no_source', `The pasted torrent could not stream ${refLabel(ref)}.`, { attempts: out.attempts });
     const session = this.sessions.createTorrent(ref, out.source, out.attempts, startS, audioLang, out.torrent);
     this.followTorrent(session);
@@ -1189,12 +1394,12 @@ export class DirectStreamService {
   }
 
   /** A session on this host's finished torrent download of `ref` (R2.9), or null (torrents off, none, not whole, or its file does not play). */
-  private async diskSession(ref: StreamRef, resumeS: number | null): Promise<StreamSession | null> {
+  private async diskSession(ref: StreamRef, resumeS: number | null, soak = false): Promise<StreamSession | null> {
     const source = this.torrentSource();
     if (source === null) return null;
     const audioLang = await this.audioLang(ref);
     const startS = await this.startAt(ref, resumeS);
-    const disk = await source.fromDisk(ref, { audioLang, resumeS: startS });
+    const disk = await source.fromDisk(ref, { audioLang, resumeS: startS, ...(soak ? { soak: true } : {}) });
     if (disk === null) return null;
     // A replay's attempts are only its subtitle tiers' (`Subtitles: <tier>`): no index, no torrent was tried.
     const session = this.sessions.createTorrent(ref, disk.source, disk.attempts, startS, audioLang, disk.torrent);
@@ -1257,14 +1462,31 @@ export class DirectStreamService {
   /**
    * A torrent ask that found no peer at all, on the office network with WARP off (torrentWarp.ts): a hint in the
    * answer, or with the automatic flip WARP on and one more ask, the failed swarms tried again. Anything else as is.
+   * `soak`: a soak play's ask. While a stream is on screen or a play is being started, WARP is never switched for it:
+   * it is held (`soak_held`, `warp_frozen`), which writes no row and no channel failure. Otherwise as any torrent play.
    */
-  private async throughWarp(ref: StreamRef, out: TorrentResolve, again: () => Promise<TorrentResolve>): Promise<TorrentResolve> {
+  private async throughWarp(ref: StreamRef, out: TorrentResolve, again: () => Promise<TorrentResolve>, soak: boolean): Promise<TorrentResolve> {
     const warp = this.opts.warp ?? null;
     if (out.ok || warp === null || this.warpHolds === null) return out;
-    const next = await torrentThroughWarp(warp, this.warpHolds, out, () => {
-      this.torrentSource()?.forgetNoPeers(ref);
-      return again();
-    });
+    const screen = this.opts.screenWatch ?? null;
+    let next: TorrentResolve;
+    try {
+      next = await torrentThroughWarp(
+        warp,
+        this.warpHolds,
+        out,
+        () => {
+          this.torrentSource()?.forgetNoPeers(ref);
+          return again();
+        },
+        { soak: soak && screen !== null ? { busy: () => screen.busy() } : null },
+      );
+    } catch (err) {
+      if (!(err instanceof WarpFrozen)) throw err;
+      const frozen: ResolveAttempt = { provider: WARP_ATTEMPT, outcome: 'skipped', took_s: null, detail: err.message };
+      this.log(`[notesd] direct stream: ${refLabel(ref)}: WARP: frozen for a soak play: ${err.message}`);
+      throw soakHeld('warp_frozen', `The soak play is held: ${err.message}.`, [...out.attempts, frozen]);
+    }
     const added = next.attempts.find((a) => a.provider === WARP_ATTEMPT);
     if (added !== undefined) this.log(`[notesd] direct stream: ${refLabel(ref)}: WARP: ${added.outcome}: ${added.detail}`);
     return next;
@@ -1365,32 +1587,70 @@ export class DirectStreamService {
     }
   }
 
-  /** Opens the session's player page full screen in the streaming Chrome (one at a time, like every resolve). */
+  /**
+   * Opens the session's player page: full screen in the streaming Chrome, one at a time like every resolve; or, for a
+   * soak session, in the soak Chrome on its own queue, after every earlier soak session lost the soak Chrome's tab.
+   */
   private async openPage(session: StreamSession): Promise<PlayResult> {
-    const pageUrl = `${this.opts.pageBase()}/stream/${session.id}`;
-    const opened = await this.serial(async (): Promise<OpenOutput> => {
-      try {
-        return parseOpenOutput(await this.runner(['open', pageUrl, '--fullscreen']));
-      } catch (err) {
-        return { ok: false, error: 'script_failed', detail: messageOf(err) };
-      }
-    });
+    const soak = session.screen === 'soak';
+    // A soak page knows it is one (`?screen=soak`): after a restart it never asks to be carried on as a main session.
+    const pageUrl = `${this.opts.pageBase()}/stream/${session.id}${soak ? '?screen=soak' : ''}`;
+    const opened = soak
+      ? await this.soakQueue(async (): Promise<OpenOutput> => {
+          this.endEarlierSoak(session);
+          return this.openWith(['open', pageUrl, '--screen', 'soak']);
+        })
+      : await this.serial(() => this.openWith(['open', pageUrl, '--fullscreen']));
     if (!opened.ok) {
-      throw new DirectStreamError('open_failed', `The player page could not be opened in the streaming Chrome: ${opened.detail || opened.error}`, {
+      throw new DirectStreamError('open_failed', `The player page could not be opened in the ${soak ? 'soak' : 'streaming'} Chrome: ${opened.detail || opened.error}`, {
         reason: opened.error,
         sessionId: session.id,
         pageUrl,
         attempts: session.attempts,
       });
     }
+    const where = soak ? ' on the soak screen' : '';
     this.log(
       session.torrent !== null
-        ? `[notesd] direct stream: playing ${refLabel(session.ref)} from the torrent ${session.torrent.name} (${session.torrent.state}${session.torrent.candidate === null ? ', from disk' : ''})`
+        ? `[notesd] direct stream: playing ${refLabel(session.ref)} from the torrent ${session.torrent.name} (${session.torrent.state}${session.torrent.candidate === null ? ', from disk' : ''})${where}`
         : session.cache === null
-          ? `[notesd] direct stream: playing ${refLabel(session.ref)} from ${session.source.provider}`
-          : `[notesd] direct stream: playing ${refLabel(session.ref)} from the cache ${session.cache.id} (${session.cache.state}, ${session.source.provider})`,
+          ? `[notesd] direct stream: playing ${refLabel(session.ref)} from ${session.source.provider}${where}`
+          : `[notesd] direct stream: playing ${refLabel(session.ref)} from the cache ${session.cache.id} (${session.cache.state}, ${session.source.provider})${where}`,
     );
     return { page_url: pageUrl, session: await this.sessionInfo(session), attempts: session.attempts };
+  }
+
+  /** `cli.mjs open ...`'s answer; a script that could not run is `script_failed`. */
+  private async openWith(args: string[]): Promise<OpenOutput> {
+    try {
+      return parseOpenOutput(await this.runner(args));
+    } catch (err) {
+      return { ok: false, error: 'script_failed', detail: messageOf(err) };
+    }
+  }
+
+  /** One soak page opened at a time (the soak Chrome has one tab), on `soakChain`: never on the streaming Chrome's `serial`. */
+  private soakQueue<T>(job: () => Promise<T>): Promise<T> {
+    const run = this.soakChain.then(job);
+    this.soakChain = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
+  }
+
+  /**
+   * One soak session at a time: a soak page is about to take the soak Chrome's tab, so every earlier soak session lets
+   * go of its torrent (and of its play in flight and kept outcome, as `letGo` does) and its play log row ends `replaced`.
+   * `PlayLog.ended`, not `replaced`: the earlier page is gone, so its row is written a last time and forgotten (a row
+   * its page already closed keeps `closed`). The owner's sessions are never touched.
+   */
+  private endEarlierSoak(current: StreamSession): void {
+    for (const earlier of this.sessions.live()) {
+      if (earlier.screen !== 'soak' || earlier.id === current.id) continue;
+      this.letGo(earlier.id);
+      this.opts.playLog?.ended(earlier, 'replaced');
+    }
   }
 
   /**
@@ -1712,7 +1972,7 @@ export class DirectStreamService {
     const source = this.torrentSource();
     if (source !== null && session.lock !== 'cloud') {
       source.noteStalled(ref, torrent.infoHash);
-      let out = await source.next(ref, torrent, session.audioLang);
+      let out = await source.next(ref, torrent, session.audioLang, session.screen === 'soak' ? { soak: true } : {});
       if (!out.ok) out = await this.torrentFor(ref, session.audioLang, [torrent.infoHash]);
       if (out.ok) {
         this.letGoTorrent(session);
@@ -1757,7 +2017,7 @@ export class DirectStreamService {
   private async nextTorrent(session: StreamSession, torrent: SessionTorrent): Promise<SwitchSourceAnswer> {
     const from = `${TORRENT_PROVIDER}: ${torrent.name}`;
     const source = this.torrentSource();
-    const out = source === null ? null : await source.next(session.ref, torrent, session.audioLang);
+    const out = source === null ? null : await source.next(session.ref, torrent, session.audioLang, session.screen === 'soak' ? { soak: true } : {});
     if (out === null || !out.ok) {
       this.log(`[notesd] direct stream: ${refLabel(session.ref)} stalls on the torrent ${torrent.name} and no other torrent could be played`);
       return { switched: false, reason: 'no_other_source', from, session: await this.sessionInfo(session) };
@@ -1777,11 +2037,15 @@ export class DirectStreamService {
    * (the old one is left to expire; the page reports it closed), from that episode's cache on this
    * host when it can be played, else resolved. Throws `unknown_session`, `no_episode` (a film, or no
    * episode on that side), or what `resolve` throws. Once the episode is known the ask goes to the play log (`episode`).
+   * A soak session throws `no_episode` and makes nothing.
    */
   async switchEpisode(id: string, to: 'prev' | 'next'): Promise<SessionInfo> {
     const at = this.now();
     const session = this.sessions.get(id);
     if (session === null) throw new DirectStreamError('unknown_session', 'That stream session is unknown or has ended.');
+    // A soak page never moves to another episode: the new session would be `main` (it would count as the stream on
+    // screen and write movie_plays) and its resolve would reach the streaming Chrome. The soak asks for its next title.
+    if (session.screen === 'soak') throw new DirectStreamError('no_episode', 'A soak session does not move to another episode; the soak asks for its next title.');
     const target = (await this.neighborsOf(session.ref))[to];
     if (target === null || session.ref.kind !== 'tv') {
       throw new DirectStreamError('no_episode', to === 'next' ? 'There is no next episode to stream.' : 'There is no previous episode.');
@@ -1816,16 +2080,24 @@ export class DirectStreamService {
    *
    * `continued: false`: the page's session is still alive here (the daemon was only slow to answer), and it is
    * answered as it is. One session per `was`: a second ask of the same page joins the first or gets its session.
-   * Throws what a play throws (`no_source`, `resolve_failed`, `torrent_off`).
+   * Throws what a play throws (`no_source`, `resolve_failed`, `torrent_off`). A soak page's lost session
+   * (`from.screen: 'soak'`) throws `unknown_session` and makes nothing.
    */
   async continueSession(input: StreamRefInput, from: ContinueFrom = {}): Promise<{ continued: boolean; session: SessionInfo }> {
     const ref = toStreamRef(input);
     const was = from.was ?? null;
+    // A soak session that gave the line to the stream on screen is over: never carried on, and no new session is made.
+    if (was !== null && this.yielded.has(was)) throw new DirectStreamError('unknown_session', 'That soak session gave the line to the stream on screen and ended; it is not carried on.');
     if (was !== null) {
       const alive = this.sessions.get(was);
       if (alive !== null) return { continued: false, session: await this.sessionInfo(alive) };
       const made = this.sessions.get(this.continued.get(was) ?? '');
       if (made !== null) return { continued: true, session: await this.sessionInfo(made) };
+    }
+    // A soak page (`?screen=soak`) whose session this daemon no longer holds (a restart ended it): never carried on.
+    // A carried-on session would be `main`, its reports would make it the stream on screen and write movie_plays.
+    if (from.screen === 'soak') {
+      throw new DirectStreamError('unknown_session', 'A soak session this daemon no longer holds is not carried on; the soak asks for its next title.');
     }
     const key = was ?? playKey(ref, null);
     let run = this.continuing.get(key);
@@ -1845,6 +2117,7 @@ export class DirectStreamService {
         opened: null,
         failed: false,
         naming: false,
+        soak: false,
       };
       this.nameIt(entry);
       this.inFlight.set(flightKey, entry);
@@ -1945,11 +2218,13 @@ export class DirectStreamService {
    * a play does, out of sight, and opens no player: then reads the first English track that
    * holds cues, through the same pass-through rules as the player (the session's hosts, the
    * captured headers). A separate file is tried before a track inside the manifest. `deadlineS`
-   * becomes the resolver's `--deadline-s`. Throws what `resolve` throws, or `no_subtitle` when the
+   * becomes the resolver's `--deadline-s`. `low` puts the resolve behind every owner's job in the streaming
+   * Chrome's queue (a soak session's borrow). Throws what `resolve` throws, or `no_subtitle` when the
    * source that resolved has no English track that can be read.
    */
-  async subtitleText(input: StreamRefInput, options: { deadlineS?: number; outside?: boolean } = {}): Promise<{ provider: string; label: string; vtt: string; attempts: ResolveAttempt[] }> {
-    const session = await this.resolve(input, options.deadlineS === undefined ? {} : { deadlineS: options.deadlineS });
+  async subtitleText(input: StreamRefInput, options: { deadlineS?: number; outside?: boolean; low?: boolean } = {}): Promise<{ provider: string; label: string; vtt: string; attempts: ResolveAttempt[] }> {
+    // `low`: a soak session's borrow, which waits in the streaming Chrome's queue while any owner's resolve or open waits.
+    const session = await this.resolve(input, { ...(options.deadlineS === undefined ? {} : { deadlineS: options.deadlineS }), ...(options.low === true ? { low: true } : {}) });
     const english = session.source.subtitles.filter((t) => isEnglish(t));
     const tracks = [...english.filter((t) => t.source === 'request'), ...english.filter((t) => t.source !== 'request')];
     for (const track of tracks) {
@@ -2070,9 +2345,10 @@ export class DirectStreamService {
    * providers the resolver must not try (a session that left them, switchSource). The health file
    * also carries each provider's delivery, which the resolver's order puts before its resolve health. `known`: the
    * title is one of known-titles.json (the canary, a probe), which the providers carry by construction, so a
-   * provider's `no_stream` counts toward its rest without looking the title up (countsTowardRest).
+   * provider's `no_stream` counts toward its rest without looking the title up (countsTowardRest). `low`: a soak
+   * session's subtitle borrow, which waits in the streaming Chrome's queue while any owner's job waits (serial).
    */
-  async runResolve(ref: StreamRef, options: { only?: string; deadlineS?: number; skip?: readonly string[]; known?: boolean } = {}): Promise<ResolveOutput> {
+  async runResolve(ref: StreamRef, options: { only?: string; deadlineS?: number; skip?: readonly string[]; known?: boolean; low?: boolean } = {}): Promise<ResolveOutput> {
     const audioLang = await this.audioLang(ref);
     const anime = await this.animeRef(ref);
     return this.serial(async () => {
@@ -2122,7 +2398,7 @@ export class DirectStreamService {
           : `[notesd] direct stream: ${refLabel(ref)} did not resolve: ${out.error}${out.detail === '' ? '' : ` (${out.detail})`}`,
       );
       return out;
-    });
+    }, options.low === true ? 'low' : 'normal');
   }
 
   /**
@@ -2305,9 +2581,9 @@ export class DirectStreamService {
     }
   }
 
-  /** runResolve, then the recordResolve hook, then a typed failure. */
-  private async resolveSource(ref: StreamRef, deadlineS?: number, skip: readonly string[] = [], only?: string): Promise<ResolvedOutput> {
-    const out = await this.runResolve(ref, { ...(deadlineS === undefined ? {} : { deadlineS }), skip, ...(only === undefined ? {} : { only }) });
+  /** runResolve, then the recordResolve hook, then a typed failure. `priority`: its place in the streaming Chrome's queue (serial). */
+  private async resolveSource(ref: StreamRef, deadlineS?: number, skip: readonly string[] = [], only?: string, priority: SerialPriority = 'normal'): Promise<ResolvedOutput> {
+    const out = await this.runResolve(ref, { ...(deadlineS === undefined ? {} : { deadlineS }), skip, ...(only === undefined ? {} : { only }), ...(priority === 'low' ? { low: true } : {}) });
     await this.recordResolve(ref, out);
     if (out.ok) return out;
     if (out.error === 'no_source') {
@@ -2562,13 +2838,37 @@ export class DirectStreamService {
     }
   }
 
-  private serial<T>(job: () => Promise<T>): Promise<T> {
-    const run = this.chain.then(job);
-    this.chain = run.then(
-      () => undefined,
-      () => undefined,
-    );
-    return run;
+  /**
+   * Runs `job` when the streaming Chrome is free: one job at a time, never interrupted. `normal` jobs (every resolve
+   * and open the owner asks for) run in the order they were asked; a `low` job (a soak session's subtitle borrow)
+   * starts only when no `normal` job waits. A job that fails holds nothing up.
+   */
+  private serial<T>(job: () => Promise<T>, priority: SerialPriority = 'normal'): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+      this.serialWaiting.push({
+        priority,
+        start: () => {
+          void Promise.resolve()
+            .then(job)
+            .then(resolve, reject)
+            .finally(() => {
+              this.serialRunning = false;
+              this.nextSerial();
+            });
+        },
+      });
+      this.nextSerial();
+    });
+  }
+
+  /** Starts the next waiting job when none runs: the first `normal` one, else the first `low` one. */
+  private nextSerial(): void {
+    if (this.serialRunning) return;
+    const normal = this.serialWaiting.findIndex((j) => j.priority === 'normal');
+    const [next] = this.serialWaiting.splice(normal >= 0 ? normal : 0, 1);
+    if (next === undefined) return;
+    this.serialRunning = true;
+    next.start();
   }
 }
 
@@ -2597,6 +2897,10 @@ export interface DirectStreamWiring {
   warp?: WarpSwitch | null;
   /** This host's play log (playLog/log.ts); null or unset logs nothing. */
   playLog?: PlayLogSink | null;
+  /** True while a stream other than a soak play is on screen or an owner's play is being started; unset: never. */
+  screenBusy?: () => boolean;
+  /** The screen guard (screenWatch.ts); null or unset: none. */
+  screenWatch?: ScreenGuard | null;
 }
 
 /** Test seams. */
@@ -2637,6 +2941,9 @@ export function buildDirectStreamService(
     outside: wiring.outside,
     siteFallback: wiring.siteFallback ?? null,
     playLog: wiring.playLog ?? null,
+    screenBusy: wiring.screenBusy,
+    screenWatch: wiring.screenWatch ?? null,
+    soakScreen: ds.soakScreen === true,
     ahead: ds.ahead === true,
     firstProvider: ds.firstProvider ?? null,
     warp: ds.warp === true && wiring.warp != null ? { switch: wiring.warp, auto: TORRENT_WARP_AUTO } : null,

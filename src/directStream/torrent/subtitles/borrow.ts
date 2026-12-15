@@ -22,8 +22,14 @@ export interface BorrowedSubtitle {
   vtt: string;
 }
 
-/** DirectStreamService.subtitleText as the tier calls it. Throws `no_source`, `resolve_failed`, `no_subtitle`. */
-export type SubtitleLender = (ref: StreamRef, options: { deadlineS: number }) => Promise<BorrowedSubtitle>;
+/**
+ * DirectStreamService.subtitleText as the tier calls it. `low`: a soak play's borrow, which waits in the streaming
+ * Chrome's queue behind every owner's job. Throws `no_source`, `resolve_failed`, `no_subtitle`.
+ */
+export type SubtitleLender = (ref: StreamRef, options: { deadlineS: number; low?: boolean }) => Promise<BorrowedSubtitle>;
+
+/** The `skipped` attempt's reason when a soak play's borrow is not asked. */
+export const SOAK_SCREEN_BUSY = "a stream is on screen or the owner's play is being started: a soak play borrows no subtitle through the streaming Chrome";
 
 export interface BorrowTierDeps {
   /** Read at play time: the service is built after the tiers. Null: no direct streaming. */
@@ -36,6 +42,11 @@ export interface BorrowTierDeps {
    * (Whisper measured 5 minutes of audio in 2.5 s, and a borrowed file may be out of step with the torrent's cut).
    */
   whisperCovers?: boolean;
+  /**
+   * DirectStreamService.screenBusy, read when the tier is reached: while true, a soak play's borrow is skipped
+   * (SOAK_SCREEN_BUSY). Unset: never busy. An owner's play is never skipped for it.
+   */
+  screenBusy?: () => boolean;
 }
 
 function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
@@ -50,8 +61,11 @@ export function borrowTier(deps: BorrowTierDeps): SubtitleTier {
   return {
     name: 'borrow',
     blocks: true,
-    skip: (ctx) =>
-      deps.whisperCovers === true && ctx.audioLang === 'en' ? 'Whisper transcribes English audio, and a borrowed subtitle may be out of step with the torrent' : null,
+    skip: (ctx) => {
+      if (deps.whisperCovers === true && ctx.audioLang === 'en') return 'Whisper transcribes English audio, and a borrowed subtitle may be out of step with the torrent';
+      if (ctx.soak && deps.screenBusy?.() === true) return SOAK_SCREEN_BUSY;
+      return null;
+    },
     async find(ctx): Promise<CacheSubtitleView[]> {
       if (ctx.cloudTried) return [];
       const lend = deps.lend();
@@ -59,7 +73,8 @@ export function borrowTier(deps: BorrowTierDeps): SubtitleTier {
       // Within the chain's shared budget (ctx.deadline): the resolver's deadline and the read after it both fit in it.
       const leftMs = Math.max(0, ctx.deadline - Date.now());
       const deadlineS = Math.max(1, Math.min(deps.deadlineS ?? BORROW_DEADLINE_S, Math.floor(leftMs / 1000) - 5));
-      const got = await withTimeout(lend(ctx.ref, { deadlineS }), Math.min(deadlineS * 1000 + (deps.graceMs ?? BORROW_GRACE_MS), leftMs));
+      // A soak play's borrow waits in the streaming Chrome's queue behind every owner's resolve and open.
+      const got = await withTimeout(lend(ctx.ref, ctx.soak ? { deadlineS, low: true } : { deadlineS }), Math.min(deadlineS * 1000 + (deps.graceMs ?? BORROW_GRACE_MS), leftMs));
       // An HLS subtitle track arrives as its segments joined, each with its own WEBVTT header: one header is kept.
       const vtt = vttFromText(joinVtt(got.vtt.split(/\n+(?=WEBVTT)/)));
       if (vtt === null) throw new Error(`${got.provider}'s English subtitle holds no cue`);

@@ -16,7 +16,7 @@ let h: ApiHarness;
 let repo: PlayLogRepo;
 
 /** One play log row through raw SQL: the test seeds by the contract's column names, never through phase 1's writer. */
-async function log(r: Record<string, string | number | null>): Promise<void> {
+async function log(r: Record<string, string | number | boolean | null>): Promise<void> {
   const cols = Object.keys(r);
   await h.deps.db.execute(sql`insert into stream_play_log (${sql.raw(cols.join(', '))}) values (${sql.join(cols.map((c) => sql`${r[c]}`), sql`, `)})`);
 }
@@ -116,6 +116,21 @@ describe('PlayLogRepo health reads', () => {
     // Still a failed ask in the period's figures.
     const h = await readHealth(repo, HERE, 7, NOW);
     expect(h.failures).toContainEqual({ channel: 'torrent', failure: 'error', count: 3 });
+  });
+
+  it('leaves rows measured on a shared line out of the figures, the latest plays and the could-not-be-played list, and counts them', async () => {
+    // Film B played 60 min ago; a shared-line failure after that must not list it.
+    await log({ ...base, host: HERE, asked_at: ago(20), tmdb_id: 990002, asked: 'torrent', outcome: 'failed', failure: 'no_source', torrent_failure: 'no_source', soak: true, shared_line: true });
+    // A shared-line play of the listed series must not end its listing.
+    await log({ ...base, host: HERE, asked_at: ago(15), kind: 'tv', tmdb_id: 990003, season: 1, episode: 2, asked: 'torrent', outcome: 'played', session: 's-shared', channel: 'torrent', torrent_index: 'apibay', played_ms: 30_000, stalls: 7, stalled_ms: 40_000, soak: true, shared_line: true, ended: 'yielded', ended_at: ago(14) });
+    // A soak play on a line of its own counts as any play.
+    await log({ ...base, host: HERE, asked_at: ago(10), tmdb_id: 990001, asked: 'torrent', outcome: 'played', session: 's-own', channel: 'torrent', torrent_index: 'apibay', height: 1080, first_frame_ms: 4000, played_ms: 60_000, soak: true, ended: 'closed', ended_at: ago(9) });
+    const a = await readHealth(repo, HERE, 7, NOW);
+    expect(a.shared_line).toBe(2);
+    expect(a.totals.all).toMatchObject({ asks: 6, played: 4, failed: 2 });
+    expect(a.recent).toHaveLength(6);
+    expect(a.recent.some((p) => p.ended === 'yielded')).toBe(false);
+    expect(a.unhandled.map((u) => [u.title, u.asks])).toEqual([['Health Series', 2]]);
   });
 
   it('answers the health of the period', async () => {

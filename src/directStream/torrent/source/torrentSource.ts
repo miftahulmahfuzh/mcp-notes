@@ -120,8 +120,8 @@ export class TorrentSource {
   }
 
   /** resolve.ts: the shuffle button, the session's remaining candidates without asking the indexes again. */
-  async next(ref: StreamRef, torrent: SessionTorrent, audioLang: string | null): Promise<TorrentResolve> {
-    return next(this.ctx, ref, torrent, audioLang);
+  async next(ref: StreamRef, torrent: SessionTorrent, audioLang: string | null, options: { soak?: boolean } = {}): Promise<TorrentResolve> {
+    return next(this.ctx, ref, torrent, audioLang, options);
   }
 
   /**
@@ -171,7 +171,7 @@ export class TorrentSource {
   }
 
   /** disk.ts: this host's finished download of the title, played from disk with no index asked and no swarm joined (R2.9). */
-  async fromDisk(ref: StreamRef, options: { audioLang: string | null; resumeS?: number | null }): Promise<{ torrent: SessionTorrent; source: ResolvedSource; attempts: ResolveAttempt[] } | null> {
+  async fromDisk(ref: StreamRef, options: { audioLang: string | null; resumeS?: number | null; soak?: boolean }): Promise<{ torrent: SessionTorrent; source: ResolvedSource; attempts: ResolveAttempt[] } | null> {
     return fromDisk(this.ctx, ref, options);
   }
 

@@ -77,6 +77,13 @@ export interface SessionTorrent {
  */
 export type SessionLock = 'provider' | 'cloud' | 'torrent' | null;
 
+/**
+ * Where a session's page plays: `main`, the streaming Chrome on the owner's screen; `soak`, the soak Chrome notesd starts
+ * out of sight (a torrent soak's play, `screen: "soak"`). A soak session is never the stream on screen: it never feeds
+ * StreamLive, is never `starting`, pauses no download and fetches no next episode.
+ */
+export type StreamScreen = 'main' | 'soak';
+
 /** One resolved title the player may stream. In memory only: a daemon restart ends every session. */
 export interface StreamSession {
   readonly id: string;
@@ -112,6 +119,8 @@ export interface StreamSession {
   avoid: string[];
   /** See SessionLock; null for a session made by anything but a play that named a source. */
   lock: SessionLock;
+  /** See StreamScreen: `main` unless a soak play made the session (DirectStreamService.playDirect sets it before the page opens). */
+  screen: StreamScreen;
   /** The moves the daemon made by itself (a check behind the play, a torrent that keeps stalling): at most MAX_AUTO_SWITCHES. */
   autoSwitches: number;
   /** Counts those moves; the page reads it in the answer to its position reports and loads the session again when it changes. */
@@ -200,6 +209,7 @@ export class SessionStore {
       refreshes: 0,
       avoid: [],
       lock: null,
+      screen: 'main',
       autoSwitches: 0,
       sourceRev: 0,
       sourceNote: null,
@@ -276,6 +286,12 @@ export class SessionStore {
   useCache(session: StreamSession, cache: SessionCache): void {
     session.cache = cache;
     session.refreshedAt = this.now();
+  }
+
+  /** Ends a live session now (a soak session that gave the line to the stream on screen): its end listeners run as for an expired one. Not held here: nothing. */
+  end(session: StreamSession): void {
+    if (this.sessions.get(session.id) !== session) return;
+    this.drop(session);
   }
 
   expiresAt(session: StreamSession): Date {

@@ -146,7 +146,7 @@ export type ResolveOutput =
 
 export type ResolvedOutput = Extract<ResolveOutput, { ok: true }>;
 
-export type DirectStreamErrorCode = 'no_source' | 'resolve_failed' | 'open_failed' | 'unknown_session' | 'no_episode' | 'no_subtitle' | 'torrent_off' | 'bad_info_hash';
+export type DirectStreamErrorCode = 'no_source' | 'resolve_failed' | 'open_failed' | 'unknown_session' | 'no_episode' | 'no_subtitle' | 'torrent_off' | 'bad_info_hash' | 'soak_off' | 'soak_held';
 
 /** One episode of a series, by TMDB's season and episode. */
 export interface EpisodeNumber {
@@ -188,6 +188,14 @@ export class DirectStreamError extends Error {
     this.sessionId = extra.sessionId ?? null;
     this.pageUrl = extra.pageUrl ?? null;
   }
+}
+
+/** Why a soak play is held (409 `soak_held`): WARP is frozen for it, or the stream on screen needs the line. */
+export type SoakHeldReason = 'warp_frozen' | 'screen_pressure';
+
+/** The one way a `soak_held` is made, so its `reason` is always one of SoakHeldReason. */
+export function soakHeld(reason: SoakHeldReason, message: string, attempts: ResolveAttempt[] = []): DirectStreamError {
+  return new DirectStreamError('soak_held', message, { reason, attempts });
 }
 
 /** True for an English track: a language tag `en`, `eng`, `en-US`..., or a label naming English. */

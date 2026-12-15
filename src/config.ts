@@ -238,6 +238,12 @@ export interface DirectStreamConfig {
    * nothing is read; verify.sh pins it, so a throwaway daemon never reads the machine's real network.
    */
   downloadSsid?: string | null
+  /**
+   * `NOTESD_SOAK_SCREEN`, default on: a torrent play asked with `screen: "soak"` (the torrent soak's driver) opens in the
+   * soak Chrome out of sight and never counts as the stream on screen (DirectStreamService, the position route).
+   * `off`, or unset in a literal: such a play answers 503 `soak_off` and starts nothing.
+   */
+  soakScreen?: boolean
 }
 
 /** Direct streaming off. Tests build `Config` literals with it (or leave `directStream` out, which is the same). */
@@ -1089,6 +1095,7 @@ export function parseDirectStream(env: Record<string, string | undefined>): Dire
     previews: parseSwitch('NOTESD_STREAM_PREVIEWS', env.NOTESD_STREAM_PREVIEWS),
     downloads: parseSwitch('NOTESD_STREAM_DOWNLOADS', env.NOTESD_STREAM_DOWNLOADS),
     downloadSsid: env.NOTESD_STREAM_DOWNLOAD_SSID?.trim() || null,
+    soakScreen: parseSwitch('NOTESD_SOAK_SCREEN', env.NOTESD_SOAK_SCREEN),
     trending: parseTrending(env),
   }
 }

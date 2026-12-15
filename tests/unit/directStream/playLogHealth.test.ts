@@ -36,6 +36,18 @@ describe('the Health answer', () => {
     expect(h.unhandled).toEqual(UNHANDLED);
   });
 
+  it('leaves soak plays measured on a shared line out of every figure and of the latest plays, and counts them', () => {
+    const plain = build(SEED, UNHANDLED);
+    const shared = [
+      row({ id: 90, asked_at: ago(5), asked: 'torrent', channel: 'torrent', torrent_index: 'apibay', height: 480, first_frame_ms: 60_000, played_ms: 60_000, stalls: 9, stalled_ms: 50_000, ended: 'yielded', shared_line: true }),
+      row({ id: 91, asked_at: ago(6), asked: 'torrent', outcome: 'failed', failure: 'no_source', torrent_failure: 'no_source', shared_line: true }),
+    ];
+    const mixed = build([...shared, ...SEED], UNHANDLED);
+    expect(plain.shared_line).toBe(0);
+    expect(mixed.shared_line).toBe(2);
+    expect({ ...mixed, shared_line: 0 }).toEqual(plain);
+  });
+
   it('answers zero counts and null medians with nothing logged', () => {
     const h = build([]);
     for (const c of ['all', 'cloud', 'torrent']) {

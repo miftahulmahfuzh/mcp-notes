@@ -147,6 +147,8 @@ export interface TorrentResolveOptions {
   resumeS?: number | null;
   /** The cloud providers were asked first and none could stream the title (phase 6's borrow tier then asks nothing). */
   cloudTried?: boolean;
+  /** A soak play (the soak screen): its subtitle borrow waits behind every owner's job and is skipped while the screen is busy. Unset: the owner's play. */
+  soak?: boolean;
   /** Info hashes not to try. */
   skip?: readonly string[];
   /** Told each time the play moves on (the indexes answered, a torrent was tried), for a caller that answers before the play does. */
@@ -240,6 +242,8 @@ export interface PlayFacts {
   imdbId: string | null;
   resumeS: number | null;
   cloudTried: boolean;
+  /** A soak play: handed to the subtitle chain (SubtitleContext.soak). */
+  soak: boolean;
 }
 
 export type Tried =

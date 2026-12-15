@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import type { HealthFigures, StreamHealth } from '../../moviesApi';
-import { endedText, failureText, HealthPage } from './HealthPage';
+import { endedText, failureText, HealthPage, sharedText } from './HealthPage';
 
 const zero: HealthFigures = { asks: 0, failed: 0, no_picture: 0, played: 0, success_rate: null, median_resolve_ms: null, median_first_frame_ms: null, played_hours: 0, stalls_per_hour: null, stalled_share: null, hd_share: null };
 const AT = new Date(Date.now() - 30 * 60_000).toISOString();
@@ -26,10 +26,11 @@ function seeded(days: number): StreamHealth {
       { id: 1, asked_at: AT, title: 'Health Film A', movie_id: 'M-AAAA', season: null, episode: null, channel: 'torrent', source: 'apibay', outcome: 'played', failure: null, height: 1080, resolve_ms: 8000, first_frame_ms: 3000, stalls: 2, stalled_ms: 6000, waits: 0, waited_ms: 0, ended: 'finished' },
     ],
     unhandled: [{ title: 'Health Series', movie_id: 'M-SER2', kind: 'tv', tmdb_id: 990003, season: 1, episode: 2, asks: 2, last_asked_at: AT, cloud_failure: 'no_stream', torrent_failure: 'no_source' }],
+    shared_line: 0,
   };
 }
 
-const empty = (days: number): StreamHealth => ({ host: 'pc', days, since: '', first_logged_at: null, totals: { all: zero, cloud: zero, torrent: zero }, by_source: [], failures: [], recent: [], unhandled: [] });
+const empty = (days: number): StreamHealth => ({ host: 'pc', days, since: '', first_logged_at: null, totals: { all: zero, cloud: zero, torrent: zero }, by_source: [], failures: [], recent: [], unhandled: [], shared_line: 0 });
 
 let urls: string[];
 let answer: (days: number) => StreamHealth;
@@ -136,6 +137,19 @@ describe('the Stream health page', () => {
     expect(torrent.textContent).toContain('1no picture');
   });
 
+  it('says how many soak plays on a shared line were not counted, and nothing when there were none', async () => {
+    answer = (days) => ({ ...seeded(days), shared_line: 2 });
+    render(<HealthPage onOpen={() => {}} />);
+    await screen.findByTestId('hp-channel-Torrents');
+    expect(screen.getByTestId('hp-period').textContent).toContain('2 soak plays on a shared line not counted');
+    cleanup();
+    answer = seeded;
+    render(<HealthPage onOpen={() => {}} />);
+    await screen.findByTestId('hp-channel-Torrents');
+    expect(screen.getByTestId('hp-period').textContent).not.toContain('shared line');
+    expect(sharedText(1)).toBe('1 soak play on a shared line not counted');
+  });
+
   it('the hover tip of a failure chip words the failure too', async () => {
     render(<HealthPage onOpen={() => {}} />);
     await screen.findAllByText(/×2/);
@@ -166,5 +180,6 @@ describe('the Stream health page', () => {
     }
     expect(failureText('something_new', null)).toBe('something new');
     expect(endedText({ ...seeded(7).recent[1]!, ended: 'replaced' })).toBe('replaced by another play');
+    expect(endedText({ ...seeded(7).recent[1]!, ended: 'yielded' })).toBe('gave the line to the stream on screen');
   });
 });

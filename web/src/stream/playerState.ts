@@ -166,6 +166,8 @@ export interface ControllerDeps {
   revokeTextUrl: (url: string) => void;
   /** `?muted=1` (mutedFromLocation). Default false. */
   muted?: boolean;
+  /** `?screen=soak` (screenFromLocation): a soak page. Sent with a continue, so the daemon never carries it on as the screen's. */
+  screen?: 'soak' | null;
   /** The page now plays another session (the next or previous episode): the address bar follows. */
   onSession?: (sessionId: string) => void;
   /** Where the subtitle delay of a title is kept between plays (localStorage in the browser). Without it nothing is kept. */

@@ -121,7 +121,7 @@ export class Reconnect {
       for (;;) {
         const at = this.continueAt();
         try {
-          const answer = await continueSession({ ...memory, positionS: at > 0 ? at : memory.positionS }, host.deps.fetch);
+          const answer = await continueSession({ ...memory, positionS: at > 0 ? at : memory.positionS }, host.deps.fetch, host.deps.screen ?? null);
           if (host.disposed() || host.sessionId() !== asked) return;
           if (!answer.continued && answer.session.id === asked && host.onFilm() && host.hasEngine()) {
             host.note('the daemon still holds the session');

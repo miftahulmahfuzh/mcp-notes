@@ -1257,6 +1257,8 @@ export interface StreamHealth {
   failures: HealthFailure[];
   recent: HealthPlay[];
   unhandled: HealthUnhandled[];
+  /** Soak plays measured on a line shared with the stream on screen, left out of everything above. */
+  shared_line: number;
 }
 
 /** How stream plays went on this machine in the last `days` days. Throws ApiError `direct_stream_off`. */
@@ -1272,5 +1274,6 @@ export async function fetchStreamHealth(days: number, signal?: AbortSignal): Pro
     failures: list(v.failures),
     recent: list(v.recent),
     unhandled: list(v.unhandled),
+    shared_line: typeof v.shared_line === 'number' ? v.shared_line : 0,
   };
 }

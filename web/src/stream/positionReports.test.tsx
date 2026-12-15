@@ -13,10 +13,10 @@ afterEach(() => {
 
 describe('positionReport', () => {
   it('reports the position to a tenth, the end as the duration, and nothing before the film has a position', () => {
-    expect(positionReport({ currentTime: 61.26, duration: 5400, paused: true }, {}, stats)).toEqual({ position_s: 61.3, duration_s: 5400, ended: false, paused: true, stats });
-    expect(positionReport({ currentTime: 5399, duration: 5400, paused: true }, { ended: true }, stats)).toMatchObject({ position_s: 5400, ended: true, paused: false });
-    expect(positionReport({ currentTime: 10, duration: Number.NaN, paused: false }, { beat: true, closed: true }, stats)).toMatchObject({ duration_s: null, beat: true, closed: true });
-    expect(positionReport({ currentTime: 0, duration: 5400, paused: false }, {}, stats)).toBeNull();
+    expect(positionReport({ currentTime: 61.26, duration: 5400, paused: true }, {}, stats, 12.5)).toEqual({ position_s: 61.3, duration_s: 5400, ended: false, paused: true, stats, buffer_s: 12.5 });
+    expect(positionReport({ currentTime: 5399, duration: 5400, paused: true }, { ended: true }, stats, null)).toMatchObject({ position_s: 5400, ended: true, paused: false, buffer_s: null });
+    expect(positionReport({ currentTime: 10, duration: Number.NaN, paused: false }, { beat: true, closed: true }, stats, 0)).toMatchObject({ duration_s: null, beat: true, closed: true });
+    expect(positionReport({ currentTime: 0, duration: 5400, paused: false }, {}, stats, 3)).toBeNull();
   });
 });
 
@@ -61,5 +61,19 @@ describe('PositionReports', () => {
     t.reports.ended();
     expect(t.bodies()[0]).toMatchObject({ ended: true, position_s: 600 });
     expect(t.remembered).toEqual([]);
+  });
+
+  it('R5.1: sends the seconds buffered ahead with every report, null when the browser cannot say', () => {
+    const t = setup();
+    Object.defineProperty(t.v.video, 'buffered', { configurable: true, value: { length: 1, start: () => 0, end: () => 42.34 } });
+    t.reports.send();
+    Object.defineProperty(t.v.video, 'buffered', {
+      configurable: true,
+      get: () => {
+        throw new Error('no ranges');
+      },
+    });
+    t.reports.send();
+    expect(t.bodies().map((b) => b.buffer_s)).toEqual([12.3, null]);
   });
 });

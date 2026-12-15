@@ -54,6 +54,8 @@ export class MemoryPlayLog implements PlayLogWriter {
       autoSwitches: row.autoSwitches ?? 0,
       ownerSwitches: row.ownerSwitches ?? 0,
       refreshes: row.refreshes ?? 0,
+      soak: row.soak ?? false,
+      sharedLine: row.sharedLine ?? false,
     };
   }
 

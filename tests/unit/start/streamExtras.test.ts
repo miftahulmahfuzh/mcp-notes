@@ -138,6 +138,7 @@ function wiring(over: Partial<DirectStreamWiring> = {}): DirectStreamWiring {
     streaming: null,
     warp: scriptWarp(),
     streamLive: null,
+    screenWatch: null,
     streamEvidence: null,
     directStream: null,
     streamCache: null,

@@ -132,6 +132,8 @@ export interface PositionReport {
   closed?: boolean;
   /** The page's counters since it loaded this session; sent with every report. */
   stats: PlayStatsReport;
+  /** Seconds buffered ahead of the position (evidenceLog.ts bufferAheadOf); null when the browser cannot say. The daemon reads a thin buffer of the stream on screen as the line running short. */
+  buffer_s: number | null;
 }
 
 const KINDS: readonly string[] = ['hls', 'dash', 'mp4'];
@@ -233,6 +235,11 @@ export function parseSession(json: unknown): StreamSession {
 /** `?muted=1`: phase 6's muted check. Muted from the start, never unmuted, never full screen. */
 export function mutedFromLocation(loc: Pick<Location, 'search'>): boolean {
   return new URLSearchParams(loc.search).get('muted') === '1';
+}
+
+/** `?screen=soak`: the page plays on the soak screen (the soak Chrome); its lost session is never carried on. */
+export function screenFromLocation(loc: Pick<Location, 'search'>): 'soak' | null {
+  return new URLSearchParams(loc.search).get('screen') === 'soak' ? 'soak' : null;
 }
 
 /** The session id from `/stream/<sessionId>`. */
@@ -597,7 +604,7 @@ export interface ContinueAnswer {
  * the provider or the torrent it was on first, from `positionS`. No page is opened. Throws
  * SessionError: `network` (the daemon is still down), the daemon's code (`no_source`, ...).
  */
-export async function continueSession(memory: PlayMemory, fetchImpl: typeof fetch): Promise<ContinueAnswer> {
+export async function continueSession(memory: PlayMemory, fetchImpl: typeof fetch, screen: 'soak' | null = null): Promise<ContinueAnswer> {
   const { ref } = memory;
   const body = {
     kind: ref.kind,
@@ -607,6 +614,8 @@ export async function continueSession(memory: PlayMemory, fetchImpl: typeof fetc
     provider: memory.provider,
     info_hash: memory.infoHash,
     position_s: memory.positionS === null ? null : Math.round(memory.positionS * 10) / 10,
+    // A soak page says so: the daemon never carries a soak play on as a session for the screen.
+    ...(screen === 'soak' ? { screen: 'soak' } : {}),
   };
   let res: Response;
   try {

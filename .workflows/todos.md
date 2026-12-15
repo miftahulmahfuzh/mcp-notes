@@ -2,12 +2,12 @@
 
 **Package Path**: `.`
 **Package Code**: NOTES
-**Last Updated**: 2026-11-27
-**Total Active Tasks**: 0
+**Last Updated**: 2026-12-15
+**Total Active Tasks**: 1
 
 ## Quick Stats
 - P0 Critical: 0
-- P1 High: 0
+- P1 High: 1
 - P2 Medium: 0
 - P3 Low: 0
 - P4 Backlog: 0
@@ -21,6 +21,145 @@
 ### [P0] Critical
 
 ### [P1] High
+- [x] **P1-NOTES-SK01** Phase 1: The soak Chrome
+  - **Difficulty**: HARD
+  - **Type**: Feature
+  - **Context**: Owns `claude/streaming/cdp.ps1` (`-ProfileName`, `-Soak`, the existing `-Port`), `claude/streaming/chrome.mjs` (`screen: 'soak'`, `SOAK_PROFILE`, `SOAK_PORT`, `cdpArgs`), `claude/streaming/direct/cli.mjs` (`open --screen soak`, `soak-proof`), a local proof page, clip and `soakProof.mjs` under `claude/streaming/direct/`, their unit tests (`tests/unit/scripts/soakChrome.test.ts`), and the real proof run on this machine with its numbers recorded in `.workflows/plan/soak-screen/phase-1-proof.json` (contract C1). Exit: `open --screen soak` drives only the soak Chrome (asserted through the `evaluate` seam and by reading the arguments cdp.ps1 would get); `soak-proof` ran for real on this machine and passed (≥ 0.95, the window off-screen, not minimized, `visible` to the page), recorded in `.workflows/plan/soak-screen/phase-1-proof.json`; `npm test` passes.
+  - **Status**: completed
+  - **Plan Set**: `/home/miftah/mcp-notes/.workflows/orchestration/soak-screen/PLAN.md` (phase 1 of 6)
+  - **Satisfies**: R1 — A soak play target: a play can ask for the "soak screen", a second Chrome notesd starts itself (own profile, e.g. notesd-soak-chrome, own CDP port, muted, off-screen, anti-backgrounding flags so a hidden window is not throttled), driven through cdp.ps1 like the first. The soak still measures a real player (first frame, stalls) in stream_play_log. Never the owner's Chrome, never the streaming Chrome's tab. · criteria: R1.1, R1.2
+  - **Depends on**: none
+  - **Plan**: `.workflows/plan/P1-NOTES-SK01.md`
+  - **Completed**: 2026-12-15 15:40
+  - **Method**: /implement
+  - **Files**: claude/streaming/cdp.ps1, claude/streaming/chrome.mjs, claude/streaming/direct/cli.mjs, claude/streaming/direct/soakProof.mjs, claude/streaming/direct/soak-proof.html, claude/streaming/direct/soak-proof.mp4, tests/unit/scripts/soakChrome.test.ts, .workflows/plan/soak-screen/phase-1-proof.json, .workflows/plan/P1-NOTES-SK01.md, .workflows/plan/SOAK_SCREEN_PLAN.md, .workflows/todos.md
+  - **Proof**: verified-after-fix — 2 journeys, evidence .workflows/plan/soak-screen/phase-1-proof.json (run's scratch evidence dir: /tmp/claude-1000/-home-miftah--worktrees-mcp-notes-soak-screen-p1/e2338760-fede-4598-b219-0a4457ec7c9b/scratchpad/evidence)
+    - J1 (R1.1): `open --screen soak` exit 0, answer {ok,url,screen:soak,fullscreen:false,started:null}; soak Chrome cmdline has notesd-soak-chrome, port 9334, --mute-audio, --disable-backgrounding-occluded-windows; window rect 3440..4720 vs virtual screen 0..1440, not iconic; foreground pid unchanged (WindowsTerminal) and not the soak pid; streaming Chrome tabs unchanged
+    - J2 (R1.2): `soak-proof --seconds 60` exit 0: played_ratio 0.996 (62.231 s / 62.51 s wall), loops 3, stalls 3 (one `waiting` per loop restart), dropped_frames 0, hidden {visibility_state: visible, focused: false, off_screen: true, minimized: false}; foreground unchanged after
+    - Gates: npm run typecheck passed; npm test passed (453 files, 5177 tests); neighbor files unchanged
+  - **Drift**:
+    - Worktree: the index names /home/miftah/.worktrees/mcp-notes/soak-screen (feature/soak-screen); the swarm ran this phase in soak-screen-p1 on phase-1-soak-screen. Plan commands were run from this worktree.
+    - cdp.ps1 differs from the plan's Step 4 code in the soak start and placement (see Decided). The streaming Chrome's path is unchanged except that its three `/json/new` calls in the tab loop now go through `New-SiteTab`, which makes the identical call when -Soak is not given.
+    - The first J1 run with the plan's code as written failed (soak Chrome took the foreground at start); fixed in cdp.ps1, then J1 and J2 passed.
+    - tests/unit/scripts/soakChrome.test.ts has 6 extra assertions beyond the plan's (pinning --no-startup-window, the background window, New-SiteTab, SetWindowPos, no SetWindowPlacement). None of the plan's assertions was removed or loosened.
+  - **Decided**:
+    - Plan Step 4 soak start (--start-minimized + --window-position, SetWindowPlacement) vs R1.1 "without showing, focusing ... any window" → the soak Chrome starts with --no-startup-window; every soak tab is a window of its own opened in the background beside the screen through the browser socket's Target.createTarget {newWindow, background, left, top, width, height}; windows are kept off-screen with SetWindowPos (SWP_NOACTIVATE), for every browser window of the process. Rung 2 (exit criteria). Measured on this machine: Chrome 159 ignores the minimized start and takes the foreground when it starts with a window; SetWindowPlacement pulled an off-screen placement back onto the monitor (window landed at x=160).
+    - One window per soak tab rather than tabs in one window → a tab behind another is `hidden` to its page, and the proof's 127.0.0.1 tab would have hidden the soak player's localhost tab. Rung 2 (the proof's `visible` condition).
+    - Step 3 bookkeeping created only phase 1's task (P1-NOTES-SK01), not all six → narrower blast radius; other phase sessions mint their own (phase 2 used P1-NOTES-SK02).
+    - Catch-up check: no rebase done (branch has no upstream, tree uncommitted); what landed on origin/feature/soak-screen (phase 2, f3d6189) touches none of this phase's code or test files, only .workflows/todos.md.
+  - **Handoff to later phases**: phase 6's guide text must describe the soak Chrome as started with `--no-startup-window`, one background window per tab at the off-screen position (not "started minimized with --window-position"). The proof numbers are in `.workflows/plan/soak-screen/phase-1-proof.json`.
+  - **Bookkeeping**: entry flipped in place (not moved to Completed Tasks) and Quick Stats left as this phase wrote them, matching this repo's swarm precedent (P1-NOTES-SH03), to avoid conflicts with peer phases' edits of the same file (phase 2's P1-NOTES-SK02 is on origin/feature/soak-screen); the integrator reconciles them. P1-NOTES-SK01 is in phase 1's TaskID cell of the worktree's `.workflows/plan/SOAK_SCREEN_PLAN.md`; the coordinator's index was not edited. No successor to unblock: later phases mint their own tasks in their own worktrees.
+- [x] **P1-NOTES-SK02** Phase 2: Play log marks: soak, shared line, yielded
+  - **Difficulty**: NORMAL
+  - **Type**: Feature
+  - **Context**: Owns `src/db/schema.ts` (`streamPlayLog`: `soak`, `sharedLine`, `ended` check with `yielded`, `stream_play_log_shared_line_check`), `drizzle/0049_stream_play_log_soak.sql`, `src/directStream/playLog/{types,log,repo,health}.ts`, the health route text in `scripts/docs/httpRoutes.ts` / `direct_stream_health` tool / `web/src/moviesApi.ts` / `HealthPage.tsx` reading `shared_line`, `docs/guide/movies.md` ("Stream health" bullet), `features/movies.md`, generated reference docs, tests (contract C2). Exit: a `PlayAsk` with `soak: true` writes `soak = true` on answered and failed rows; `shared()` and `sharedLine` write `shared_line = true`; `ended('yielded')` passes the check; the health view leaves `shared_line` rows out and counts them; `npm test` and `npm run test:int` pass.
+  - **Status**: completed
+  - **Plan Set**: `/home/miftah/mcp-notes/.workflows/orchestration/soak-screen/PLAN.md` (phase 2 of 6)
+  - **Satisfies**: R2, R5 — "Soak sessions never count as "on screen": ... play-log rows carry that they were soak plays." and "The soak yields the line: ... soak rows measured while a stream was on screen are marked shared-line so health does not read them as a bad torrent." · criteria: R2.6, R5.4
+  - **Plan**: `.workflows/plan/P1-NOTES-SK02.md`
+  - **Completed**: 2026-12-15 15:13
+  - **Method**: /implement
+  - **Files**: src/db/schema.ts, drizzle/0049_stream_play_log_soak.sql, drizzle/meta/0049_snapshot.json, drizzle/meta/_journal.json, src/directStream/playLog/types.ts, src/directStream/playLog/log.ts, src/directStream/playLog/repo.ts, src/directStream/playLog/health.ts, src/mcp/streamHealthTool.ts, scripts/docs/httpRoutes.ts, docs/guide/reference/http-api.md, docs/guide/reference/mcp-tools.md, web/src/moviesApi.ts, web/src/components/movies/HealthPage.tsx, web/src/components/movies/HealthPage.test.tsx, docs/guide/movies.md, .claude/skills/verify-notesd/features/movies.md, tests/helpers/playLogRows.ts, tests/helpers/memoryPlayLog.ts, tests/unit/directStream/playLog/log.test.ts, tests/unit/directStream/playLogHealth.test.ts, tests/unit/mcp.streamHealthTool.test.ts, tests/integration/directStream.playLog.int.test.ts, tests/integration/streamPlayLog.health.int.test.ts, tests/integration/moviesTransfer.int.test.ts, .workflows/todos.md, .workflows/plan/P1-NOTES-SK02.md
+  - **Proof**: verified-first-pass — 2 journeys, evidence /home/miftah/.local/state/notesd-verify/1215-150925-286893/evidence
+  - **Drift**:
+    - npm run db:generate needs a DATABASE_URL; this worktree has no .env.local, so it was run with a placeholder URL (generate never connects). The generated migration is exactly what the plan expects.
+  - **Decided**:
+    - The plan's carriedOn code block never wrote a shared() mark that arrived before the reattach answered (the plan's own test 9c failed on it) → one added line in log.ts writes the mark once the reopened row is known to be a soak play (rung 2: contract C2 / exit criteria 'written at once, sticky', over the code block)
+    - Step 3 created only phase 2's task (P1-NOTES-SK02) → phase 1's session minted only its own in its own worktree; six entries here would duplicate and conflict at integration (rung 6: the peer's convention)
+  - **Bookkeeping**: entry flipped in place (not moved to Completed Tasks) and Quick Stats left untouched, matching this repo's swarm precedent, to avoid conflicts with phase 1 in its own worktree; the coordinator's integrator reconciles them. Phase 2 ticked in the coordinator's plan index (not committed from here). No successor to unblock: phases 3-6 mint their own tasks.
+- [x] **P1-NOTES-SK03** Phase 3: The soak play target, kept off the screen
+  - **Difficulty**: HARD
+  - **Type**: Feature
+  - **Context**: Owns `playBody.screen` and the play route, `DirectStreamService` (`screen` option, `PlayTrack.soak`, `playKey`, `starting`, `torrentsOnScreen`, `watched`, the soak open on `soakChain` at `?screen=soak`, one soak session at a time, `soak_off`, `continueSession`'s refusal of a lost soak session, `switchEpisode`'s refusal of a soak session), `StreamSession.screen`, `continueFrom.screen`, the position route's soak branch (no `StreamLive`, no `replaced` of the owner's play, no `recordPosition`, no previews priority; play log still fed; `recordSoakChannel` once), `MovieStreams.recordSoakChannel`, the soak page's restart safety in `web/src/stream` (`screenFromLocation`, `ControllerDeps.screen`, the continue body, the address bar), `NOTESD_SOAK_SCREEN` in `src/config.ts` with its configuration row and its `verify.sh` pass-through line, `scripts/docs/httpRoutes.ts` (play, continue, position) + `docs:gen` on top of phase 2's entry, the fake CLI, tests (contract C3). Exit: every criterion above shown by a unit or integration test through the injected runner; a soak page's continue after a restart is refused (J10); a play and a continue without `screen` are byte for byte as before; `npm test` and `npm run test:int` pass.
+  - **Status**: completed
+  - **Plan Set**: `/home/miftah/mcp-notes/.workflows/orchestration/soak-screen/PLAN.md` (phase 3 of 6)
+  - **Satisfies**: R1, R2, R3, R6 — R1: a soak play target on a second notesd-started Chrome (own profile and CDP port, muted, off-screen, not throttled), never the owner's Chrome · R2: soak sessions never count as "on screen" (no replaced, no download pause, no watch state or play events) and play-log rows say so · R3: the owner's play goes first, or the soak gets its own chain · R6: soak ask, docs, CLAUDE.md rules, verify.sh pins and feature map, everything injected in tests (phase 3: the verify.sh pass-through only) · criteria: R1.3, R1.4, R1.5, R2.1, R2.2, R2.3, R2.4, R2.5, R2.6, R2.7, R3.1
+  - **Depends on**: P1-NOTES-SK02
+  - **Plan**: `.workflows/plan/P1-NOTES-SK03.md`
+  - **Completed**: 2026-12-15 15:32
+  - **Method**: /implement
+  - **Files**: src/directStream/sessions.ts, src/directStream/types.ts, src/directStream/service.ts, src/http/directStreamApi.ts, src/movies/streams.ts, src/config.ts, web/src/stream/session.ts, web/src/stream/playerState.ts, web/src/stream/reconnect.ts, web/src/stream/StreamApp.tsx, web/src/stream/main.tsx, web/src/stream/soakPage.test.tsx, .claude/skills/verify-notesd/scripts/verify.sh, docs/guide/reference/configuration.md, docs/guide/reference/http-api.md, scripts/docs/httpRoutes.ts, tests/fixtures/direct-stream/fake-cli.mjs, tests/unit/directStream/soakScreen.test.ts, tests/unit/directStream/positionRoute.test.ts, tests/unit/config.test.ts, tests/integration/movies.streams.int.test.ts, .workflows/todos.md, .workflows/plan/P1-NOTES-SK03.md
+  - **Proof**: verified-after-fix — 10 journeys, evidence /home/miftah/.local/state/notesd-verify/1215-153004-367811/evidence/phase3-journeys.log (J1-J5, J7-J10, playlog neighbor), /home/miftah/.local/state/notesd-verify/1215-153116-373459/evidence/phase3-j6-failed.log (J6 failed ask), /home/miftah/.local/state/notesd-verify/1215-153050-371520/evidence (journey.sh neighbor PASS)
+  - **Drift**:
+    - tests/unit/config.test.ts 'applies defaults' also compares the whole parsed config; the plan named only the line at :479. Added soakScreen: true there too.
+    - No code changed after the first Proof run; the two fixes were to the plan's own test and journey recipe.
+  - **Decided**:
+    - The plan's new integration test stepped the clock by at(1)/at(2) minutes, past STREAM_LIVE_TTL_MS (20 s), so the owner's stream expired by itself → steps of 5 s, every assertion kept (rung 2: R2.1 is about a soak report not taking the screen)
+    - J6's recipe emptied only the torrentio index; the throwaway daemon's fake 1337x still listed a release so the soak ask played (200) → J6 also writes `empty` to <run>/torrent-sites/mode; then 502 no_source and the row is failed|soak=true (rung 2: R2.6 needs a failed soak ask). Phase 6's soak.sh should do the same.
+    - Step 3 minted only phase 3's task (P1-NOTES-SK03), as phase 2's session did for its own (rung 6: the peer's convention)
+  - **Bookkeeping**: entry flipped in place (not moved to Completed Tasks) and Quick Stats left untouched, matching phase 2 of this set; the coordinator's integrator reconciles them. Phase 3 ticked in the coordinator's plan index (not committed from here). No successor to unblock: phase 4 mints its own task in its own session.
+- [x] **P1-NOTES-SK04** Phase 4: The owner's play goes first
+  - **Difficulty**: NORMAL
+  - **Type**: Feature
+  - **Context**: Owns `serial(job, priority)` in `service.ts` (replacing the `chain` field), `subtitleText`'s `low`, `TorrentResolveOptions.soak` and its way to the subtitle chain (`torrent/source/*`, `torrent/subtitles/{chain,borrow}.ts`) from C3's `track?.soak` and `diskSession`'s new `soak` parameter, `startTorrents.ts`'s `screenBusy` beside `lend`, `DirectStreamServiceOptions.screenBusy` and its wiring in `start.ts`, tests (contract C4). Exit: a queued `low` job runs after a `normal` job queued later; a soak session's borrow tier is `skipped` while `screenBusy()`; non-soak plays' subtitle chains unchanged; `npm test` passes.
+  - **Status**: completed
+  - **Plan Set**: `/home/miftah/mcp-notes/.workflows/orchestration/soak-screen/PLAN.md` (phase 4 of 6)
+  - **Satisfies**: R3 — The owner's play goes first: a play the owner asks for jumps ahead of a soak resolve/open in the queue (or the soak gets its own chain where it does not need the streaming Chrome). · criteria: R3.2, R3.3
+  - **Depends on**: P1-NOTES-SK03
+  - **Plan**: `.workflows/plan/P1-NOTES-SK04.md`
+  - **Completed**: 2026-12-15 15:39
+  - **Method**: /implement
+  - **Files**: src/directStream/service.ts, src/directStream/start.ts, src/directStream/startTorrents.ts, src/directStream/torrent/source/disk.ts, src/directStream/torrent/source/kept.ts, src/directStream/torrent/source/pasted.ts, src/directStream/torrent/source/race.ts, src/directStream/torrent/source/resolve.ts, src/directStream/torrent/source/torrentSource.ts, src/directStream/torrent/source/types.ts, src/directStream/torrent/subtitles/borrow.ts, src/directStream/torrent/subtitles/chain.ts, tests/unit/directStream/ownerFirst.test.ts, tests/unit/directStream/torrent/subtitles/borrow.test.ts, tests/unit/directStream/torrent/subtitles/context.ts, tests/unit/directStream/torrentSource.test.ts, tests/unit/start/directStreamStart.test.ts, .workflows/todos.md, .workflows/plan/P1-NOTES-SK04.md, .workflows/plan/SOAK_SCREEN_PLAN.md
+  - **Proof**: verified-after-fix — 3 journeys, evidence /tmp/claude-1000/-home-miftah--worktrees-mcp-notes-soak-screen/4c3fd6ad-a0ce-4f83-9426-75a4def2d4b3/scratchpad/evidence (J1.txt, J2.txt, npm-test.txt, neighbor-borrow.txt); neighbor run /home/miftah/.local/state/notesd-verify/1215-153843-398793/evidence
+  - **Drift**:
+    - Line numbers in the plan were pre-phase-3; every edit was placed by symbol, no semantic drift.
+    - J2 reports 9 passed, not the plan's 6: the -t filter 'R3.3' also matches the 3 existing tests of the describe 'borrowTier (R3.3)'. All pass.
+    - First J1 run failed 2 of 5: the plan's tests asserted the runner had been called one setTimeout(0) after the ask, but the queued resolve job does real temp-file I/O (mkdtemp, writeFile) before it calls the runner. Fixed in the test by polling the same assertion with vi.waitFor; production code unchanged from the plan.
+    - The comment on soakChain said 'never on `chain`'; reworded to 'never on `serial`' since the chain field is deleted.
+  - **Decided**:
+    - Step 3 bookkeeping: all six tasks vs only phase 4's -> only P1-NOTES-SK04 (rung 6: the convention phases 1-3 of this swarm recorded)
+    - Two R3.2 tests' mid-state assertions timed with one tick -> polled with vi.waitFor, assertion unchanged (rung 3: the plan's Step 9 says vi.waitFor only polls for a state; a failing check is never relaxed)
+  - **Bookkeeping**: entry flipped in place (not moved to Completed Tasks) and Quick Stats left untouched, matching phases 1-3 of this set. Phase 4 ticked in the worktree's `.workflows/plan/SOAK_SCREEN_PLAN.md` (TaskID cell, Status `phase 4/6 complete`); the coordinator's index was not edited. No successor to unblock: phase 5 mints its own task.
+- [x] **P1-NOTES-SK05** Phase 5: Screen guard: WARP freeze and line yield
+  - **Difficulty**: HARD
+  - **Type**: Feature
+  - **Context**: Owns `src/directStream/screenWatch.ts` (busy, busy-since, pressure from the on-screen page's `stats` deltas and `buffer_s`), `positionBody.buffer_s` and the page's sending of it, the soak gate (`soak_held`), the yield of a playing soak session (torrent let go, `ended('yielded')`, `continueSession` refused), `throughWarp`'s soak freeze and `WarpHolds`' deferred put-back, the `shared_line` wiring, `soak_held` in `directStreamErrorResponse`, route docs, tests (contract C5). Exit: every criterion shown by tests with an injected clock and a fake WARP switch; an owner's torrent play still switches WARP exactly as before; `npm test` and `npm run test:int` pass.
+  - **Status**: completed
+  - **Plan Set**: `/home/miftah/mcp-notes/.workflows/orchestration/soak-screen/PLAN.md` (phase 5 of 6)
+  - **Satisfies**: R4, R5 — WARP is frozen while a stream is on screen or being started; the soak yields the line and marks shared-line rows · criteria: R4.1, R4.2, R4.3, R5.1, R5.2, R5.3
+  - **Depends on**: P1-NOTES-SK02, P1-NOTES-SK03, P1-NOTES-SK04
+  - **Plan**: `.workflows/plan/P1-NOTES-SK05.md`
+  - **Completed**: 2026-12-15 15:53
+  - **Method**: /implement
+  - **Files**: src/directStream/screenWatch.ts, src/directStream/torrentWarp.ts, src/directStream/types.ts, src/directStream/sessions.ts, src/directStream/service.ts, src/directStream/start.ts, src/deps.ts, src/daemon.ts, src/http/directStreamApi.ts, web/src/stream/session.ts, web/src/stream/positionReports.ts, web/src/stream/positionReports.test.tsx, web/src/stream/controller.test.tsx, scripts/docs/httpRoutes.ts, docs/guide/reference/http-api.md, tests/unit/directStream/screenWatch.test.ts, tests/unit/directStream/screenGuard.test.ts, tests/unit/streaming.warp.test.ts, tests/unit/directStream/positionRoute.test.ts, tests/unit/start/directStreamStart.test.ts, tests/unit/start/streamExtras.test.ts, .workflows/todos.md, .workflows/plan/P1-NOTES-SK05.md, .workflows/plan/SOAK_SCREEN_PLAN.md
+  - **Proof**: verified-after-fix — 7 journeys, evidence /home/miftah/.local/state/notesd-verify/1215-155252-467523/evidence
+  - **Drift**:
+    - tests/unit/start/streamExtras.test.ts is not in the plan's Files table: its `wiring()` fixture builds the start-time DirectStreamWiring, which gained the required `screenWatch` field; added `screenWatch: null` (typecheck failed without it).
+    - service.ts: the plan's `// phase 5` markers in `begin` were written as plain comments; code is the plan's.
+    - The plan's J7 script (in phase-5.md / P1-NOTES-SK05.md) still names owner tmdb_id 550; the working script uses 467905. Phase 6 writes the feature-map entry and soak.sh for this journey and must use 467905 for the owner's play.
+  - **Decided**:
+    - Step 3 bookkeeping: all six tasks vs only phase 5's -> only P1-NOTES-SK05 (rung 6: the convention phases 1-4 of this swarm recorded)
+    - screenGuard.test.ts R5.2: the plan asserted the swarm's `release` synchronously, but hands.letGo releases behind the caller -> the same assertion moved after `await t.settled()`, nothing loosened (rung 6: existing convention in torrent/source/hands.ts)
+    - J7 owner title 550 -> 467905: 550 is unknown to the fake TMDB under --torrent so the owner's stream never came on screen; 467905 is what phase 3's J5 uses; all five pass conditions kept (rung 2: the journey's stated precondition / exit criteria)
+  - **Bookkeeping**: entry flipped in place (not moved to Completed Tasks) and Quick Stats left untouched, matching phases 1-4 of this set. Phase 5 ticked in the worktree's `.workflows/plan/SOAK_SCREEN_PLAN.md` (TaskID cell, Status `phase 5/6 complete`); the coordinator's index was not edited. No successor to unblock: phase 6 mints its own task.
+- [x] **P1-NOTES-SK06** Phase 6: Driver, guide, rules and the verify map
+  - **Difficulty**: NORMAL
+  - **Type**: Feature
+  - **Context**: Owns soak.py's ask (`screen: "soak"`, outside the repository at `~/mcp-notes-data/soak/soak.py`), `docs/guide/streaming.md` (the soak screen: the second Chrome, owner first, WARP frozen, the line yielded, the Measured paragraph), `CLAUDE.md` rules ("Only what notesd started", WARP, single writers), the verify-notesd feature map (`features/direct-streaming.md`, `features/README.md`) and its journey script `scripts/direct-stream/soak.sh` (contract C6). Exit: soak.py's self-test passes with the soak's own files unchanged; `docs:check` is current; `soak.sh` passes on a `--direct-stream --torrent` throwaway daemon; `npm test` passes.
+  - **Status**: completed
+  - **Plan Set**: `/home/miftah/mcp-notes/.workflows/orchestration/soak-screen/PLAN.md` (phase 6 of 6)
+  - **Satisfies**: R6 — Update soak.py's ask (the new target field), docs/guide/streaming.md, CLAUDE.md rules ("Only what notesd started", WARP, single writers), verify.sh pins and the verify-notesd feature map; every path, binary, clock and Chrome injected in tests. · criteria: R6.1, R6.2, R6.3
+  - **Depends on**: P1-NOTES-SK01, P1-NOTES-SK03, P1-NOTES-SK05
+  - **Plan**: `.workflows/plan/P1-NOTES-SK06.md`
+  - **Completed**: 2026-12-15 16:00
+  - **Method**: /implement
+  - **Files**: docs/guide/streaming.md, CLAUDE.md, .claude/skills/verify-notesd/scripts/direct-stream/soak.sh, .claude/skills/verify-notesd/features/direct-streaming.md, .claude/skills/verify-notesd/features/README.md, .workflows/todos.md, .workflows/plan/P1-NOTES-SK06.md, .workflows/plan/SOAK_SCREEN_PLAN.md
+  - **Proof**: verified-first-pass — 4 journeys, evidence /home/miftah/.local/state/notesd-verify/1215-155656-480167/evidence
+    - J1 (R6.1): soak.py --self-test PASS, exit 0; soak-tried.md, soak-status.txt, queue-erotic.txt sha256 unchanged
+    - J2 (R6.2): docs:check 'reference is current', reference.test.ts 5/5, no MISSING line
+    - J3 (R6.3) + J4 (R6.1): soak.sh RUN -> soak: PASS (play held) on a --direct-stream --torrent throwaway daemon
+    - Neighbors: playlog.sh replaced PASS (run 1215-155832-486185); torrent.sh fallback named PASS (run 1215-155837-486779)
+    - Gates: npm run typecheck clean; npm test 458 files / 5236 tests passed
+  - **Drift**:
+    - Guide's 'second Chrome' paragraph follows phase 1's landed code, not the plan draft: the soak Chrome starts with --no-startup-window, each soak tab is a background window opened beside the screen and put back there on every call; --disable-background-media-suspend named
+    - WARP put-back lives in WarpHolds.releaseSoak (torrentWarp.ts), reading ScreenWatch.busy; CLAUDE.md and the guide name both files
+    - Measured paragraph filled from phase-1-proof.json: 62.231 s of 62.51 s (99.6 %), 0 dropped frames, 3 stalls (one per loop restart)
+    - Outside the repository: /home/miftah/mcp-notes-data/soak/soak.py rewritten in place (backup soak.py.bak-20261215 beside it); not committed
+  - **Decided**:
+    - plan's `import http.server` in soak.py is shadowed by the driver's own `def http()` → import BaseHTTPRequestHandler, ThreadingHTTPServer by name (rung 2: exit criterion, the self-test passes)
+    - feature map 'Logic' line: `grep -rl soak tests/unit` also lists five unrelated files (subtitle soak mentions) → the test files are named literally, as plan Step 4 says to do then (rung 3)
+    - Step 3 bookkeeping: only phase 6's task minted (rung 6: the convention phases 1-5 recorded)
+  - **Bookkeeping**: entry flipped in place (not moved to Completed Tasks) and Quick Stats left as peers left them, matching phases 1-5 of this set. Phase 6 ticked in the worktree's `.workflows/plan/SOAK_SCREEN_PLAN.md` (TaskID cell, Status `complete`); the coordinator's index was not edited. Last phase: landing is the swarm coordinator's (orch-soak-screen), not this session's.
 
 ### [P2] Medium
 

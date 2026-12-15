@@ -2802,6 +2802,53 @@ Read side of `stream_play_log`: how well streams played on this host over the la
 - Web: `/movies/health` page (`HealthPage.tsx`/`.css`), opened by a heartbeat icon beside Cache on the Stream side (`route.ts`, `moviesApi.ts`).
 - Tests: unit `tests/unit/directStream/playLogHealth.test.ts`, `tests/unit/mcp.streamHealthTool.test.ts`, `HealthPage.test.tsx`; integration `tests/integration/streamPlayLog.health.int.test.ts` (rows from `tests/helpers/playLogRows.ts`).
 
+### Soak screen play target: src/directStream/{service,sessions}.ts, src/http/directStreamApi.ts, web/src/stream/ (soak-screen phase 3, P1-NOTES-SK03)
+
+A torrent play that is kept off the owner's screen. Plan: `.workflows/plan/P1-NOTES-SK03.md`. How it works for the owner goes in `docs/guide/streaming.md` (soak-screen phase 6).
+
+- `POST /api/stream/play` takes `screen: "soak"`, but only with `provider: "torrent"` or a `magnet` (any other body is a 400 `invalid_body`). `NOTESD_SOAK_SCREEN` (`DirectStreamConfig.soakScreen`) is on by default. When it is off, the route answers 503 `soak_off` before it writes anything (`refuseSoakOff`). A play with no `screen` works exactly as before. The MCP tool `direct_stream_play` has no `screen` parameter.
+- `StreamSession.screen` is `'main' | 'soak'`. Play options are `PlayOptions` (`{resumeS, provider, magnet, screen}`). `PlayInFlight.soak` is how code further down a play tells that it is a soak play. `playKey` adds `|soak` to the key only for a soak play, so every other key is unchanged.
+- Only one soak session runs at a time. A soak page opens at `/stream/<id>?screen=soak` through `open <url> --screen soak` on its own `soakChain` queue (never `serial()`), and opening it ends the soak session before it. Its play-log ask has `soak: true`.
+- `watched`, `torrentsOnScreen` and `starting` do not count a soak session. Its position reports never reach `StreamLive`, never mark the owner's play `replaced`, and never write a `movie_plays` row or a play event. They record only the title's `torrent` channel, once (`MovieStreams.recordSoakChannel`).
+- Restart safety: `continueSession` with `screen: 'soak'` answers `unknown_session` (403) for a session this daemon no longer holds, so a soak play never comes back as a `main` session. `switchEpisode` on a soak session throws `no_episode`. On the web side, `screenFromLocation`, `ControllerDeps.screen` and `StreamApp`'s `screen` prop keep `?screen=soak` across session changes and reconnects.
+- `verify.sh --direct-stream` sets `NOTESD_SOAK_SCREEN` to `on` by default.
+- Tests: `tests/unit/directStream/soakScreen.test.ts`, `web/src/stream/soakPage.test.tsx`.
+
+### The owner's play goes first: src/directStream/{service,start,startTorrents}.ts, torrent/source/*, torrent/subtitles/{borrow,chain}.ts (soak-screen phase 4, P1-NOTES-SK04)
+
+A soak play never holds up the owner's play in the streaming Chrome. Plan: `.workflows/plan/P1-NOTES-SK04.md`. How it works for the owner goes in `docs/guide/streaming.md` (soak-screen phase 6).
+
+- `serial(job, priority = 'normal')` is now a priority queue (`SerialPriority` `'normal' | 'low'`, module-private; `serialWaiting`, `serialRunning`, `nextSerial`) in place of the old promise `chain`. Still one job at a time and never interrupted. `normal` jobs (every resolve and open the owner asks for) run in the order asked; a `low` job starts only when no `normal` job waits. A failed job holds nothing up.
+- `low?: boolean` is threaded through `resolve`, `runResolve`, `resolveSource` (as `priority`) and `subtitleText`. Only a soak session's subtitle borrow sets it.
+- `DirectStreamService.screenBusy()` reads `DirectStreamServiceOptions.screenBusy` / `DirectStreamWiring.screenBusy` (unset: never busy). `start.ts` wires it to `screenWatch.busy()` (phase 5, below); neither of the readers behind it counts a soak play.
+- `TorrentResolveOptions.soak?` and `PlayFacts.soak` (`torrent/source/types.ts`) carry the soak flag from `torrentSession` / `magnetSession` / `diskSession(ref, resumeS, soak)` and `source.next(..., { soak })` (stall and next-torrent switches of a soak session) down to `SubtitleContext.soak` (required, `chain.ts`).
+- `borrow.ts`: `SubtitleLender` takes `{ deadlineS, low? }`. A soak context asks with `low: true`. `BorrowTierDeps.screenBusy` / `SubtitleTierDeps.screenBusy` (wired in `startTorrents.ts` to `directStream.screenBusy()`) is read when the tier is reached: while true, a soak play's borrow is skipped with `SOAK_SCREEN_BUSY` (exported reason). An owner's play is never skipped for it.
+- Tests: `tests/unit/directStream/ownerFirst.test.ts`, `tests/unit/directStream/torrent/subtitles/borrow.test.ts` (+ `context.ts`), `tests/unit/start/directStreamStart.test.ts`, `tests/unit/directStream/torrentSource.test.ts`.
+
+### The screen guard: src/directStream/{screenWatch,torrentWarp,service,sessions,start}.ts, src/http/directStreamApi.ts, web/src/stream/{positionReports,session}.ts (soak-screen phase 5, P1-NOTES-SK05)
+
+The soak gives way to the stream on screen. Plan: `.workflows/plan/P1-NOTES-SK05.md`. How it works for the owner goes in `docs/guide/streaming.md` (soak-screen phase 6).
+
+- `ScreenWatch` (`screenWatch.ts`, new) is kept in memory only. `start.ts` builds it when `streamLive` is set and passes it to the service as `screenWatch`. It is on `DirectStreamWiring.screenWatch` and `AppDeps.screenWatch` (`daemon.ts`). The service sees it as `ScreenGuard` (`busy`, `busySince`, `pressure`, `onPressure`).
+  - `busy()`: `streamLive.current()` is set, or an owner's play is in `starting()`. Each true answer is kept as a sample.
+  - `busySince(at)`: busy now, or a sample said busy at or after `at`.
+  - `pressure()`: the page on screen showed a stall within `SCREEN_STALL_WINDOW_MS` (30 s), or its last report had under `SCREEN_THIN_BUFFER_S` (10 s) buffered while playing. A stall is a rise in `stalls` or `stalled_ms` between two reports of the same page load. The window runs on `performance.now()`, because this machine's wall clock steps.
+  - `onPressure(listener)` runs once each time pressure begins. A listener that throws is ignored.
+- Position route (`streamPositionRoutes`, `screen` dep): every report of a page that is not a soak page goes to `screen.note(...)`. A note carries the counters from `readPageStats`, `buffer_s`, `paused`, `beat`, and `over` (ended or closed). A soak page's report calls `playLog.shared(id)` when the screen was busy since that session's last report (`soakChecked`, at most 64 kept).
+- The web page now sends `buffer_s` (`bufferAheadOf(video)`, nullable) with each position report: `PositionReport.buffer_s`, `positionReport(video, extra, stats, bufferS)`.
+- New error code `soak_held` (`DirectStreamErrorCode`), made only by `soakHeld(reason, message, attempts?)`, with `SoakHeldReason` `'warp_frozen' | 'screen_pressure'`. The route answers 409 `{error: 'soak_held', reason, message, attempts}`. A held soak ask writes no play-log row and no channel failure.
+- Screen pressure:
+  - A new soak play asked during pressure is refused at once with `screen_pressure` (`holdForScreen`, message `SCREEN_PRESSURE_HELD`).
+  - When pressure begins, `yieldToScreen` runs. Every soak play still being started (`soakAsks`) gets `track.held`: it ends with that error before its page opens, or its session is dropped right after it opens (`unlessHeld` / `dropHeld`).
+  - Every live soak session holding a torrent yields (`yieldSession`): its play-log row is ended `yielded` first, then `SessionStore.end(session)` (new) ends the session and lets go of the torrent through the end listeners.
+  - A yielded session id is kept in `yielded` (at most `MAX_SESSIONS`). `continueSession` answers `unknown_session` for it.
+- WARP (`torrentWarp.ts`):
+  - `torrentThroughWarp(warp, holds, first, again, options)` now takes `{now?, soak?: SoakWarp | null}` in place of the bare `now`.
+  - For a soak ask while `soak.busy()`, a WARP that is off is never switched on: the round throws `WarpFrozen`, and the service turns that into `soak_held` / `warp_frozen` with a `WARP` `skipped` attempt. A WARP this service already holds is still joined.
+  - A soak ask lets go through `WarpHolds.releaseSoak(played, busy)`. When it is the last holder, nothing played through WARP and the screen is busy, WARP stays on and the answer is `deferred`. `putBackOwed()` is then polled every `WARP_PUT_BACK_EVERY_MS` (5 s, an unref'd interval, `TorrentWarp.putBackEvery` / `WarpHoldsOptions.every` in tests) and switches WARP off once the screen is idle. A new `hold()` cancels a put-back that is still owed. `WarpHolds.owing` reports one.
+- `shared_line`: a soak ask's row is written with `sharedLine: screenWatch.busySince(ask.at)` (`soakAsk`), and the position route marks it the same way while the play runs.
+- Tests: `tests/unit/directStream/screenWatch.test.ts`, `tests/unit/directStream/screenGuard.test.ts`, `tests/unit/streaming.warp.test.ts`, `tests/unit/directStream/positionRoute.test.ts`, `tests/unit/start/directStreamStart.test.ts`, `web/src/stream/positionReports.test.tsx`.
+
 ### src/deps.ts, src/daemon.ts, src/background.ts, src/main.ts
 
 ```ts

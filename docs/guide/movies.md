@@ -797,6 +797,10 @@ play ask. Only this machine's rows are read. The three buttons at the top choose
 - **Latest plays.** The newest 30 asks of the period: the title (with its episode), the provider or
   index, the height, the first frame, the stalls with how long the film stood still, and how it ended
   (finished, closed, replaced by another play, session expired, daemon restarted, failed and why).
+- **Soak plays on a shared line.** A soak play measured while a stream was on screen shared the line with
+  it, so how it went says nothing about its torrent: it is in no figure, not in Latest plays and not in
+  Could not be played, and the line at the top says how many were left out (`2 soak plays on a shared line
+  not counted`). A soak play on a line of its own counts as any play.
 - With nothing logged in the period the page says `Nothing was played in the last 7 days.`
 
 The page reads `GET /api/stream/health` every 30 seconds while it is visible. From chat or Claude Code the

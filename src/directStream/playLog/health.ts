@@ -44,6 +44,8 @@ export interface HealthRow {
   waits: number;
   waited_ms: number;
   ended: string | null;
+  /** A soak play measured while a stream was on screen: in no figure, list or recent play; counted in HealthAnswer.shared_line. */
+  shared_line: boolean;
   /** movie_titles.title, else the title key (`movie-603`) for a title the library does not store. */
   title: string;
   movie_id: string | null;
@@ -130,6 +132,8 @@ export interface HealthAnswer {
   failures: FailureCount[];
   recent: RecentPlay[];
   unhandled: UnhandledEntry[];
+  /** The period's soak plays measured on a line shared with the stream on screen, left out of everything above. */
+  shared_line: number;
 }
 
 /** What readHealth needs of PlayLogRepo; tests pass an in-memory one. */
@@ -223,7 +227,10 @@ function failureWord(r: HealthRow, channel: string): string {
   return r.failure ?? 'unknown';
 }
 
-/** The Health answer from the period's rows (newest first), the first row's time and the unhandled list. */
+/**
+ * The Health answer from the period's rows (newest first), the first row's time and the unhandled list. A row measured
+ * on a shared line says nothing about its source: it is left out of every figure and of `recent`, and only counted.
+ */
 export function buildHealth(input: {
   host: string;
   days: number;
@@ -232,10 +239,11 @@ export function buildHealth(input: {
   firstLoggedAt: Date | null;
   unhandled: readonly UnhandledEntry[];
 }): HealthAnswer {
+  const rows = input.rows.filter((r) => !r.shared_line);
   const byChannel = new Map<string, HealthRow[]>();
   const bySource = new Map<string, { channel: string; source: string; rows: HealthRow[] }>();
   const failures = new Map<string, FailureCount>();
-  for (const r of input.rows) {
+  for (const r of rows) {
     for (const c of channelsOf(r)) {
       const list = byChannel.get(c) ?? [];
       list.push(r);
@@ -257,7 +265,7 @@ export function buildHealth(input: {
     }
   }
   const totals: Record<string, Figures> = {};
-  totals.all = figures(input.rows);
+  totals.all = figures(rows);
   for (const c of ALWAYS) if (c !== 'all') totals[c] = figures(byChannel.get(c) ?? []);
   for (const c of [...byChannel.keys()].sort((a, b) => channelRank(a) - channelRank(b))) if (totals[c] === undefined) totals[c] = figures(byChannel.get(c)!);
   return {
@@ -270,7 +278,7 @@ export function buildHealth(input: {
       .map((s) => ({ channel: s.channel, source: s.source, ...figures(s.rows) }))
       .sort((a, b) => channelRank(a.channel) - channelRank(b.channel) || b.asks - a.asks || a.source.localeCompare(b.source)),
     failures: [...failures.values()].sort((a, b) => b.count - a.count || channelRank(a.channel) - channelRank(b.channel) || a.failure.localeCompare(b.failure)),
-    recent: input.rows.slice(0, HEALTH_RECENT_LIMIT).map((r) => ({
+    recent: rows.slice(0, HEALTH_RECENT_LIMIT).map((r) => ({
       id: r.id,
       asked_at: r.asked_at.toISOString(),
       title: r.title,
@@ -291,6 +299,7 @@ export function buildHealth(input: {
       ended: r.ended,
     })),
     unhandled: [...input.unhandled],
+    shared_line: input.rows.length - rows.length,
   };
 }
 

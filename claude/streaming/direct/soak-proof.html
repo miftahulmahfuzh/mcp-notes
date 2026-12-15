@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>notesd soak proof</title>
+<style>html, body { margin: 0; height: 100%; background: #000; } video { width: 100%; height: 100%; }</style>
+</head>
+<body>
+<video id="clip" src="soak-proof.mp4" loop playsinline preload="auto"></video>
+<script>
+(() => {
+  // The media time the clip played against the page's own wall time, from the first 'playing'.
+  // A loop back to the start adds what was left of the clip; a stretch nothing reported is never
+  // guessed upward, so a throttled window shows as a lower ratio, never a higher one.
+  const video = document.getElementById('clip');
+  const state = { startedAt: null, lastT: null, playedS: 0, loops: 0, stalls: 0, error: null, stopped: false };
+  const advance = () => {
+    if (state.startedAt === null || state.stopped) return;
+    const t = video.currentTime;
+    if (state.lastT !== null) {
+      if (t >= state.lastT) {
+        state.playedS += t - state.lastT;
+      } else {
+        state.playedS += Math.max(0, video.duration - state.lastT) + t;
+        state.loops += 1;
+      }
+    }
+    state.lastT = t;
+  };
+  video.addEventListener('playing', () => {
+    if (state.startedAt === null) {
+      state.startedAt = performance.now();
+      state.lastT = video.currentTime;
+    }
+  });
+  video.addEventListener('timeupdate', advance);
+  video.addEventListener('waiting', () => {
+    if (state.startedAt !== null) state.stalls += 1;
+  });
+  video.addEventListener('error', () => {
+    state.error = 'media_error';
+  });
+  // Where the window is, as the page sees it. Chrome gives a window the screen it overlaps most
+  // (the nearest one when it overlaps none), so no overlap with it means no overlap with any.
+  const placement = () => {
+    const x = window.screenX;
+    const y = window.screenY;
+    const width = window.outerWidth;
+    const height = window.outerHeight;
+    const s = window.screen;
+    const offScreen = x >= s.availLeft + s.availWidth || x + width <= s.availLeft || y >= s.availTop + s.availHeight || y + height <= s.availTop;
+    return {
+      visibility_state: document.visibilityState,
+      focused: document.hasFocus(),
+      off_screen: offScreen,
+      minimized: x <= -32000 && y <= -32000,
+      window: { x, y, width, height },
+    };
+  };
+  window.soakProof = {
+    status: () => ({ origin: location.origin, playing: state.startedAt !== null && !video.paused, error: state.error }),
+    read: () => {
+      advance();
+      const wallS = state.startedAt === null ? 0 : (performance.now() - state.startedAt) / 1000;
+      const quality = typeof video.getVideoPlaybackQuality === 'function' ? video.getVideoPlaybackQuality() : null;
+      return {
+        origin: location.origin,
+        played_s: state.playedS,
+        wall_s: wallS,
+        loops: state.loops,
+        stalls: state.stalls,
+        dropped_frames: quality ? quality.droppedVideoFrames : null,
+        error: state.error,
+        hidden: placement(),
+      };
+    },
+    stop: () => {
+      state.stopped = true;
+      video.pause();
+      video.removeAttribute('src');
+      video.load();
+      return 'ok';
+    },
+  };
+  video.play().catch((err) => {
+    state.error = 'autoplay_refused: ' + err.name;
+  });
+})();
+</script>
+</body>
+</html>

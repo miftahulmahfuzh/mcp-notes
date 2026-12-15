@@ -68,6 +68,56 @@ describe('the play log', () => {
     expect(t.repo.rows[0]).toMatchObject({ outcome: 'site', channel: 'site', providerFirst: 'idlix' });
   });
 
+  it('a soak ask\'s row says so, answered or failed; any other ask\'s says not', async () => {
+    const t = setup();
+    const soakAsk: PlayAsk = { ...t.ask('torrent'), soak: true };
+    const session = t.store.create(FILM, SOURCE, []);
+    t.log.answered(soakAsk, session);
+    t.log.failed({ ...t.ask('torrent'), soak: true }, new DirectStreamError('no_source', 'No torrent could stream it.', { attempts: [] }));
+    t.log.failed(t.ask('torrent'), new DirectStreamError('no_source', 'No torrent could stream it.', { attempts: [] }));
+    await t.log.settled();
+    expect(t.repo.rows.map((r) => [r.outcome, r.soak, r.sharedLine])).toEqual([
+      ['no_picture', true, false],
+      ['failed', true, false],
+      ['failed', false, false],
+    ]);
+  });
+
+  it('a soak play on a shared line is marked for good, and can end as yielded', async () => {
+    const t = setup();
+    const first = t.store.create(FILM, SOURCE, []);
+    t.log.answered({ ...t.ask('torrent'), soak: true, sharedLine: true }, first);
+    const second = t.store.create(FILM, SOURCE, []);
+    t.log.answered({ ...t.ask('torrent'), soak: true }, second);
+    await t.log.settled();
+    expect(t.repo.bySession(first.id)).toMatchObject({ soak: true, sharedLine: true });
+    expect(t.repo.bySession(second.id)).toMatchObject({ soak: true, sharedLine: false });
+    t.log.shared(second.id);
+    await t.log.settled();
+    expect(t.repo.bySession(second.id)).toMatchObject({ sharedLine: true });
+    t.log.report(second.id, { stats: stats('loadAAAA', 5_000), over: null, quiet: false });
+    t.log.ended(second, 'yielded');
+    await t.log.settled();
+    expect(t.repo.bySession(second.id)).toMatchObject({ soak: true, sharedLine: true, outcome: 'played', ended: 'yielded' });
+  });
+
+  it('a shared line is never written on a play that is no soak play, nor on a session with no open play', async () => {
+    const t = setup();
+    const session = t.play();
+    t.log.failed({ ...t.ask(), sharedLine: true }, new Error('boom'));
+    await t.log.settled();
+    const writes = t.repo.writes;
+    t.log.shared(session.id);
+    t.log.shared('no-such-session');
+    await t.log.settled();
+    expect(t.repo.writes).toBe(writes);
+    expect(t.repo.rows.map((r) => [r.soak, r.sharedLine])).toEqual([
+      [false, false],
+      [false, false],
+    ]);
+    expect(t.logged).toEqual([]);
+  });
+
   it('sums the page counters over every page load, the first frame from the first load, and closes the row', async () => {
     const t = setup();
     const session = t.play();
@@ -280,6 +330,21 @@ describe('the play log', () => {
       t.log.report(going.id, { stats: stats('loadBBBB', 1_000), over: null, quiet: false });
       await t.log.settled();
       expect(t.logged.at(-1)).toBe('[notesd] play log: a play carried on after a restart was not written: connect ECONNREFUSED 127.0.0.1:55437');
+    });
+
+    it('a carried-on soak play keeps its marks, and can still be marked shared', async () => {
+      const t = setup();
+      const before = t.store.create(FILM, SOURCE, []);
+      t.log.answered({ ...t.ask('torrent'), soak: true }, before);
+      await t.log.settled();
+      t.advance(60_000);
+      const log = new PlayLog({ repo: t.repo, host: 'host-a', now: t.clock, log: (line) => void t.logged.push(line) });
+      expect(await log.closeLeftOpen()).toBe(1);
+      const after = new SessionStore(t.clock).create(FILM, SOURCE, []);
+      log.carriedOn(FILM, before.id, after);
+      log.shared(after.id);
+      await log.settled();
+      expect(t.repo.bySession(after.id)).toMatchObject({ soak: true, sharedLine: true, ended: null });
     });
   });
 
