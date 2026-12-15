@@ -110,7 +110,7 @@ async function keptByHash(ctx: SourceContext, ref: StreamRef, infoHash: string, 
   const stored = (await Promise.resolve(swarm.trackersOf?.(base.infoHash)).catch(() => undefined)) ?? [];
   const name = (await Promise.resolve(swarm.releaseName?.(base.infoHash)).catch(() => null)) ?? base.name;
   const candidate: TorrentCandidate = { ...base, name, release: parseRelease(name), trackers: [...new Set([...stored, ...base.trackers])] };
-  const play: PlayFacts = { audioLang: options.audioLang, imdbId: options.imdbId, resumeS: null, cloudTried: false };
+  const play: PlayFacts = { audioLang: options.audioLang, imdbId: options.imdbId, resumeS: null, cloudTried: false, soak: false };
   options.progress?.({ stage: `opening the torrent ${candidate.name}`, attempts: [] });
   return tryCandidates(ctx, ref, query, [candidate], play, ctx.now() + TORRENT_DEADLINE_MS, options.progress);
 }

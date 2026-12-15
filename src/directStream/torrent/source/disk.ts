@@ -21,7 +21,7 @@ import type { DownloadOnDisk, TorrentSwarm } from './types.js';
 export async function fromDisk(
   ctx: SourceContext,
   ref: StreamRef,
-  options: { audioLang: string | null; resumeS?: number | null },
+  options: { audioLang: string | null; resumeS?: number | null; soak?: boolean },
 ): Promise<{ torrent: SessionTorrent; source: ResolvedSource; attempts: ResolveAttempt[] } | null> {
   const { opts, log } = ctx;
   let download: DownloadOnDisk | null;
@@ -102,6 +102,7 @@ export async function fromDisk(
       audioLang: options.audioLang,
       resumeS: options.resumeS ?? null,
       cloudTried: false,
+      soak: options.soak === true,
       localBase: opts.localBase(),
       signal: stop.signal,
     },

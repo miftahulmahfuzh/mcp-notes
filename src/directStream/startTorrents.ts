@@ -80,6 +80,8 @@ export function torrentSourceFactory(w: TorrentSourceWiring): () => TorrentSourc
           fetch: (url, init) => fetch(url, init),
           // The borrow reads the title's English subtitle from a cloud provider, out of sight.
           lend: () => (directStream === null ? null : (ref, options) => directStream.subtitleText(ref, options)),
+          // The borrow of a soak play is skipped while a stream is on screen or the owner's play is being started.
+          screenBusy: () => directStream?.screenBusy() ?? false,
           convertAss: ffmpegAssConverter(config.torrent.ffmpegBin),
           embedded: late.embedded,
           whisper: late.whisper,

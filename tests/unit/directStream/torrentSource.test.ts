@@ -806,7 +806,7 @@ describe('TorrentSource.fromDisk (R2.9)', () => {
 
 describe('runSubtitleChain', () => {
   const english: CacheSubtitleView = { url: '/api/stream/torrent/x/sub/0.vtt', lang: 'en', label: 'English' };
-  const ctx = { ref: FILM, imdbId: null, infoHash: h(1), release: 'Film', files: [], fileIndex: 0, subtitleIndexes: [], handle: null, probe: MP4_EN, audioLang: 'en', resumeS: null, cloudTried: false, localBase: BASE, signal: new AbortController().signal };
+  const ctx = { ref: FILM, imdbId: null, infoHash: h(1), release: 'Film', files: [], fileIndex: 0, subtitleIndexes: [], handle: null, probe: MP4_EN, audioLang: 'en', resumeS: null, cloudTried: false, soak: false, localBase: BASE, signal: new AbortController().signal };
   const tier = (name: string, find: SubtitleTier['find'], extra: Partial<SubtitleTier> = {}): SubtitleTier => ({ name, blocks: true, find, ...extra });
 
   it('stops at the first tier that answers anything (a lone unnamed track too), with one attempt per tier asked', async () => {

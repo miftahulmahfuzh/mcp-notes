@@ -2814,6 +2814,17 @@ A torrent play that is kept off the owner's screen. Plan: `.workflows/plan/P1-NO
 - `verify.sh --direct-stream` sets `NOTESD_SOAK_SCREEN` to `on` by default.
 - Tests: `tests/unit/directStream/soakScreen.test.ts`, `web/src/stream/soakPage.test.tsx`.
 
+### The owner's play goes first: src/directStream/{service,start,startTorrents}.ts, torrent/source/*, torrent/subtitles/{borrow,chain}.ts (soak-screen phase 4, P1-NOTES-SK04)
+
+A soak play never holds up the owner's play in the streaming Chrome. Plan: `.workflows/plan/P1-NOTES-SK04.md`. How it works for the owner goes in `docs/guide/streaming.md` (soak-screen phase 6).
+
+- `serial(job, priority = 'normal')` is now a priority queue (`SerialPriority` `'normal' | 'low'`, module-private; `serialWaiting`, `serialRunning`, `nextSerial`) in place of the old promise `chain`. Still one job at a time and never interrupted. `normal` jobs (every resolve and open the owner asks for) run in the order asked; a `low` job starts only when no `normal` job waits. A failed job holds nothing up.
+- `low?: boolean` is threaded through `resolve`, `runResolve`, `resolveSource` (as `priority`) and `subtitleText`. Only a soak session's subtitle borrow sets it.
+- `DirectStreamService.screenBusy()` reads `DirectStreamServiceOptions.screenBusy` / `DirectStreamWiring.screenBusy` (unset: never busy). `start.ts` wires it as `streamLive.current() != null || directStream.starting(null).length > 0`, neither of which counts a soak play. Phase 5 replaces it with `ScreenWatch.busy`.
+- `TorrentResolveOptions.soak?` and `PlayFacts.soak` (`torrent/source/types.ts`) carry the soak flag from `torrentSession` / `magnetSession` / `diskSession(ref, resumeS, soak)` and `source.next(..., { soak })` (stall and next-torrent switches of a soak session) down to `SubtitleContext.soak` (required, `chain.ts`).
+- `borrow.ts`: `SubtitleLender` takes `{ deadlineS, low? }`. A soak context asks with `low: true`. `BorrowTierDeps.screenBusy` / `SubtitleTierDeps.screenBusy` (wired in `startTorrents.ts` to `directStream.screenBusy()`) is read when the tier is reached: while true, a soak play's borrow is skipped with `SOAK_SCREEN_BUSY` (exported reason). An owner's play is never skipped for it.
+- Tests: `tests/unit/directStream/ownerFirst.test.ts`, `tests/unit/directStream/torrent/subtitles/borrow.test.ts` (+ `context.ts`), `tests/unit/start/directStreamStart.test.ts`, `tests/unit/directStream/torrentSource.test.ts`.
+
 ### src/deps.ts, src/daemon.ts, src/background.ts, src/main.ts
 
 ```ts

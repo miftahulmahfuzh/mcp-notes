@@ -319,6 +319,9 @@ export const PLAY_OUTCOME_KEEP_MS = 10 * 60_000;
 /** At most this many such outcomes are kept; the oldest goes first. */
 export const PLAY_OUTCOMES_MAX = 50;
 
+/** A job's place in the streaming Chrome's queue (serial): `low` waits while any `normal` job waits. */
+type SerialPriority = 'normal' | 'low';
+
 export interface SyncSeedResult {
   total: number;
   inserted: number;
@@ -391,6 +394,11 @@ export interface DirectStreamServiceOptions {
    * or unset: nothing is logged.
    */
   playLog?: PlayLogSink | null;
+  /**
+   * True while a stream other than a soak play is on screen or an owner's play is being started: a soak session's
+   * subtitle borrow is then not asked (torrent/subtitles/borrow.ts). Unset: never busy.
+   */
+  screenBusy?: () => boolean;
   /**
    * The soak screen (NOTESD_SOAK_SCREEN): true lets a torrent play ask for `screen: 'soak'`. Unset or false: such a
    * play throws `soak_off` and starts nothing.
@@ -543,9 +551,12 @@ export class DirectStreamService {
   private readonly log: (line: string) => void;
   private readonly fetchImpl: FetchLike;
   private readonly evidence: EvidenceSink | null;
-  private chain: Promise<void> = Promise.resolve();
+  /** The jobs waiting for the streaming Chrome, in the order they were asked (serial). */
+  private readonly serialWaiting: { priority: SerialPriority; start: () => void }[] = [];
+  /** True while a job of serial() runs: one at a time through the one streaming Chrome. */
+  private serialRunning = false;
   /**
-   * The soak Chrome's queue: one soak page opened at a time (its one tab), never on `chain`, so a soak open never waits
+   * The soak Chrome's queue: one soak page opened at a time (its one tab), never on `serial`, so a soak open never waits
    * behind a resolve of the streaming Chrome and never holds one up.
    */
   private soakChain: Promise<void> = Promise.resolve();
@@ -680,7 +691,7 @@ export class DirectStreamService {
    * has run before this returns or throws. Always resolves: a cache is `play`'s business, and
    * `subtitleText` needs a resolved source.
    */
-  async resolve(input: StreamRefInput, options: { resumeS?: number | null; deadlineS?: number; only?: string; vet?: boolean; waiting?: boolean; skip?: readonly string[] } = {}): Promise<StreamSession> {
+  async resolve(input: StreamRefInput, options: { resumeS?: number | null; deadlineS?: number; only?: string; vet?: boolean; waiting?: boolean; skip?: readonly string[]; low?: boolean } = {}): Promise<StreamSession> {
     const ref = toStreamRef(input);
     const left = options.skip ?? [];
     // Something is about to be watched or kept: not of a title that is not out yet.
@@ -688,11 +699,12 @@ export class DirectStreamService {
     // `vet`: something is about to be watched or kept (a play, a cache), so the stream is looked at (picture.ts,
     // audioLang.ts). Not for a provider the owner named, and not for a resolve that only reads a subtitle.
     // `waiting`: somebody waits for the player page, so the checks get CHECK_HEAD_MS and finish behind the play.
+    // `low`: only a resolve that reads a subtitle for a soak play (subtitleText): it waits behind every owner's job.
     const vet = options.vet === true && options.only === undefined;
     const headMs = options.waiting === true ? (this.opts.checkHeadMs ?? CHECK_HEAD_MS) : null;
     const { out, late } = vet
       ? await this.vetted(ref, left, (skip, later) => (later ? this.resolveQuietly(ref, skip) : this.resolveSource(ref, options.deadlineS, skip)), headMs)
-      : { out: await this.resolveSource(ref, options.deadlineS, left, options.only), late: null };
+      : { out: await this.resolveSource(ref, options.deadlineS, left, options.only, options.low === true ? 'low' : 'normal'), late: null };
     const resumeS = await this.startAt(ref, options.resumeS ?? null);
     const session = this.sessions.create(ref, out.source, out.attempts, resumeS, await this.audioLang(ref));
     safeRecord(this.evidence, sessionRecord(session, 'created', null));
@@ -812,6 +824,11 @@ export class DirectStreamService {
       });
     }
     return out;
+  }
+
+  /** True while a stream other than a soak play is on screen or an owner's play is being started (`screenBusy`); false without it. */
+  screenBusy(): boolean {
+    return this.opts.screenBusy?.() === true;
   }
 
   /** Reads the title's name for a play in flight that still shows its TMDB reference (a title not stored when the play began). */
@@ -977,7 +994,8 @@ export class DirectStreamService {
     // The owner pasted a magnet: only that torrent is opened, for the title they named. No index, no cache.
     if (magnet !== null) session = await this.magnetSession(ref, resumeS, magnet, track, true);
     else if (only === null) session = await this.sessionFor(ref, resumeS, track);
-    else if (namesTorrent(only)) session = (await this.diskSession(ref, resumeS)) ?? (await this.torrentAgain(ref, resumeS, track));
+    // A soak play's replay from disk tells its subtitle chain so (its borrow waits behind the owner's jobs).
+    else if (namesTorrent(only)) session = (await this.diskSession(ref, resumeS, options.screen === 'soak')) ?? (await this.torrentAgain(ref, resumeS, track));
     else if (namesCloud(only)) session = (await this.cachedSession(ref, resumeS)) ?? (await this.cloudAgain(ref, resumeS, track));
     else session = await this.cloudSession(ref, { resumeS, only }, track);
     // The soak's play: its page opens in the soak Chrome, and nothing that reads the stream on screen sees it.
@@ -1176,6 +1194,8 @@ export class DirectStreamService {
     const namesHook = this.opts.hooks?.titleNames;
     const names = namesHook === undefined ? null : await this.hookValue('titleNames', () => namesHook(ref));
     const startS = await this.startAt(ref, resumeS);
+    // A soak play (phase 3's PlayTrack.soak): its subtitle borrow waits behind the owner's jobs, and is skipped while the screen is busy.
+    const soak = track?.soak === true;
     // Never inside serial(): the cloud resolve above has returned, and phase 6's borrow tier queues on serial().
     const before = cloud?.attempts ?? [];
     if (track !== null) track.attempts = [...before];
@@ -1186,6 +1206,8 @@ export class DirectStreamService {
         names,
         resumeS: startS,
         cloudTried: cloud !== null && cloud.code === 'no_source',
+        // A soak play's subtitle borrow waits behind the owner's jobs, and is skipped while the screen is busy.
+        ...(soak ? { soak: true } : {}),
         ...(track === null
           ? {}
           : {
@@ -1205,6 +1227,7 @@ export class DirectStreamService {
         imdbId,
         names,
         resumeS: startS,
+        ...(soak ? { soak: true } : {}),
         ...(track === null ? {} : { progress: (p) => { track.stage = p.stage; track.attempts = [...before, ...found.attempts, ...p.attempts]; } }),
       });
       return { ...last, attempts: [...found.attempts, ...last.attempts] };
@@ -1239,6 +1262,8 @@ export class DirectStreamService {
     const namesHook = this.opts.hooks?.titleNames;
     const names = namesHook === undefined ? null : await this.hookValue('titleNames', () => namesHook(ref));
     const startS = await this.startAt(ref, resumeS);
+    // A soak play (phase 3's PlayTrack.soak): its subtitle borrow waits behind the owner's jobs, and is skipped while the screen is busy.
+    const soak = track?.soak === true;
     const ask = (): Promise<TorrentResolve> =>
       source.playMagnet(ref, {
         magnet,
@@ -1247,6 +1272,7 @@ export class DirectStreamService {
         imdbId,
         names,
         resumeS: startS,
+        ...(soak ? { soak: true } : {}),
         ...(track === null ? {} : { progress: (p) => { track.stage = p.stage; track.attempts = [...p.attempts]; } }),
       });
     const out = await this.throughWarp(ref, await ask(), ask);
@@ -1259,12 +1285,12 @@ export class DirectStreamService {
   }
 
   /** A session on this host's finished torrent download of `ref` (R2.9), or null (torrents off, none, not whole, or its file does not play). */
-  private async diskSession(ref: StreamRef, resumeS: number | null): Promise<StreamSession | null> {
+  private async diskSession(ref: StreamRef, resumeS: number | null, soak = false): Promise<StreamSession | null> {
     const source = this.torrentSource();
     if (source === null) return null;
     const audioLang = await this.audioLang(ref);
     const startS = await this.startAt(ref, resumeS);
-    const disk = await source.fromDisk(ref, { audioLang, resumeS: startS });
+    const disk = await source.fromDisk(ref, { audioLang, resumeS: startS, ...(soak ? { soak: true } : {}) });
     if (disk === null) return null;
     // A replay's attempts are only its subtitle tiers' (`Subtitles: <tier>`): no index, no torrent was tried.
     const session = this.sessions.createTorrent(ref, disk.source, disk.attempts, startS, audioLang, disk.torrent);
@@ -1820,7 +1846,7 @@ export class DirectStreamService {
     const source = this.torrentSource();
     if (source !== null && session.lock !== 'cloud') {
       source.noteStalled(ref, torrent.infoHash);
-      let out = await source.next(ref, torrent, session.audioLang);
+      let out = await source.next(ref, torrent, session.audioLang, session.screen === 'soak' ? { soak: true } : {});
       if (!out.ok) out = await this.torrentFor(ref, session.audioLang, [torrent.infoHash]);
       if (out.ok) {
         this.letGoTorrent(session);
@@ -1865,7 +1891,7 @@ export class DirectStreamService {
   private async nextTorrent(session: StreamSession, torrent: SessionTorrent): Promise<SwitchSourceAnswer> {
     const from = `${TORRENT_PROVIDER}: ${torrent.name}`;
     const source = this.torrentSource();
-    const out = source === null ? null : await source.next(session.ref, torrent, session.audioLang);
+    const out = source === null ? null : await source.next(session.ref, torrent, session.audioLang, session.screen === 'soak' ? { soak: true } : {});
     if (out === null || !out.ok) {
       this.log(`[notesd] direct stream: ${refLabel(session.ref)} stalls on the torrent ${torrent.name} and no other torrent could be played`);
       return { switched: false, reason: 'no_other_source', from, session: await this.sessionInfo(session) };
@@ -2064,11 +2090,13 @@ export class DirectStreamService {
    * a play does, out of sight, and opens no player: then reads the first English track that
    * holds cues, through the same pass-through rules as the player (the session's hosts, the
    * captured headers). A separate file is tried before a track inside the manifest. `deadlineS`
-   * becomes the resolver's `--deadline-s`. Throws what `resolve` throws, or `no_subtitle` when the
+   * becomes the resolver's `--deadline-s`. `low` puts the resolve behind every owner's job in the streaming
+   * Chrome's queue (a soak session's borrow). Throws what `resolve` throws, or `no_subtitle` when the
    * source that resolved has no English track that can be read.
    */
-  async subtitleText(input: StreamRefInput, options: { deadlineS?: number; outside?: boolean } = {}): Promise<{ provider: string; label: string; vtt: string; attempts: ResolveAttempt[] }> {
-    const session = await this.resolve(input, options.deadlineS === undefined ? {} : { deadlineS: options.deadlineS });
+  async subtitleText(input: StreamRefInput, options: { deadlineS?: number; outside?: boolean; low?: boolean } = {}): Promise<{ provider: string; label: string; vtt: string; attempts: ResolveAttempt[] }> {
+    // `low`: a soak session's borrow, which waits in the streaming Chrome's queue while any owner's resolve or open waits.
+    const session = await this.resolve(input, { ...(options.deadlineS === undefined ? {} : { deadlineS: options.deadlineS }), ...(options.low === true ? { low: true } : {}) });
     const english = session.source.subtitles.filter((t) => isEnglish(t));
     const tracks = [...english.filter((t) => t.source === 'request'), ...english.filter((t) => t.source !== 'request')];
     for (const track of tracks) {
@@ -2189,9 +2217,10 @@ export class DirectStreamService {
    * providers the resolver must not try (a session that left them, switchSource). The health file
    * also carries each provider's delivery, which the resolver's order puts before its resolve health. `known`: the
    * title is one of known-titles.json (the canary, a probe), which the providers carry by construction, so a
-   * provider's `no_stream` counts toward its rest without looking the title up (countsTowardRest).
+   * provider's `no_stream` counts toward its rest without looking the title up (countsTowardRest). `low`: a soak
+   * session's subtitle borrow, which waits in the streaming Chrome's queue while any owner's job waits (serial).
    */
-  async runResolve(ref: StreamRef, options: { only?: string; deadlineS?: number; skip?: readonly string[]; known?: boolean } = {}): Promise<ResolveOutput> {
+  async runResolve(ref: StreamRef, options: { only?: string; deadlineS?: number; skip?: readonly string[]; known?: boolean; low?: boolean } = {}): Promise<ResolveOutput> {
     const audioLang = await this.audioLang(ref);
     const anime = await this.animeRef(ref);
     return this.serial(async () => {
@@ -2241,7 +2270,7 @@ export class DirectStreamService {
           : `[notesd] direct stream: ${refLabel(ref)} did not resolve: ${out.error}${out.detail === '' ? '' : ` (${out.detail})`}`,
       );
       return out;
-    });
+    }, options.low === true ? 'low' : 'normal');
   }
 
   /**
@@ -2424,9 +2453,9 @@ export class DirectStreamService {
     }
   }
 
-  /** runResolve, then the recordResolve hook, then a typed failure. */
-  private async resolveSource(ref: StreamRef, deadlineS?: number, skip: readonly string[] = [], only?: string): Promise<ResolvedOutput> {
-    const out = await this.runResolve(ref, { ...(deadlineS === undefined ? {} : { deadlineS }), skip, ...(only === undefined ? {} : { only }) });
+  /** runResolve, then the recordResolve hook, then a typed failure. `priority`: its place in the streaming Chrome's queue (serial). */
+  private async resolveSource(ref: StreamRef, deadlineS?: number, skip: readonly string[] = [], only?: string, priority: SerialPriority = 'normal'): Promise<ResolvedOutput> {
+    const out = await this.runResolve(ref, { ...(deadlineS === undefined ? {} : { deadlineS }), skip, ...(only === undefined ? {} : { only }), ...(priority === 'low' ? { low: true } : {}) });
     await this.recordResolve(ref, out);
     if (out.ok) return out;
     if (out.error === 'no_source') {
@@ -2681,13 +2710,37 @@ export class DirectStreamService {
     }
   }
 
-  private serial<T>(job: () => Promise<T>): Promise<T> {
-    const run = this.chain.then(job);
-    this.chain = run.then(
-      () => undefined,
-      () => undefined,
-    );
-    return run;
+  /**
+   * Runs `job` when the streaming Chrome is free: one job at a time, never interrupted. `normal` jobs (every resolve
+   * and open the owner asks for) run in the order they were asked; a `low` job (a soak session's subtitle borrow)
+   * starts only when no `normal` job waits. A job that fails holds nothing up.
+   */
+  private serial<T>(job: () => Promise<T>, priority: SerialPriority = 'normal'): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+      this.serialWaiting.push({
+        priority,
+        start: () => {
+          void Promise.resolve()
+            .then(job)
+            .then(resolve, reject)
+            .finally(() => {
+              this.serialRunning = false;
+              this.nextSerial();
+            });
+        },
+      });
+      this.nextSerial();
+    });
+  }
+
+  /** Starts the next waiting job when none runs: the first `normal` one, else the first `low` one. */
+  private nextSerial(): void {
+    if (this.serialRunning) return;
+    const normal = this.serialWaiting.findIndex((j) => j.priority === 'normal');
+    const [next] = this.serialWaiting.splice(normal >= 0 ? normal : 0, 1);
+    if (next === undefined) return;
+    this.serialRunning = true;
+    next.start();
   }
 }
 
@@ -2716,6 +2769,8 @@ export interface DirectStreamWiring {
   warp?: WarpSwitch | null;
   /** This host's play log (playLog/log.ts); null or unset logs nothing. */
   playLog?: PlayLogSink | null;
+  /** True while a stream other than a soak play is on screen or an owner's play is being started; unset: never. */
+  screenBusy?: () => boolean;
 }
 
 /** Test seams. */
@@ -2756,6 +2811,7 @@ export function buildDirectStreamService(
     outside: wiring.outside,
     siteFallback: wiring.siteFallback ?? null,
     playLog: wiring.playLog ?? null,
+    screenBusy: wiring.screenBusy,
     soakScreen: ds.soakScreen === true,
     ahead: ds.ahead === true,
     firstProvider: ds.firstProvider ?? null,

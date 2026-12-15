@@ -161,6 +161,9 @@ export async function startDirectStreaming(input: DirectStreamStartInput, io: Di
         : siteFallback({ runner: streaming, remembered: (ref) => movieStreams.channel(ref), title: (ref) => movieStreams.titleNames(ref), streams: movieStreams }),
     warp,
     playLog,
+    // A soak play's subtitle borrow keeps out of the streaming Chrome while the owner watches a stream or starts a
+    // play. Neither reader counts a soak play (phase 3). Phase 5 replaces this with ScreenWatch.busy.
+    screenBusy: () => streamLive?.current() != null || (directStream?.starting(null).length ?? 0) > 0,
     hooks: movieStreams === null ? undefined : movieStreamHooks(movieStreams, animeMapper),
   });
   if (directStream !== null) {

@@ -278,6 +278,7 @@ export async function finish(ctx: SourceContext, ref: StreamRef, query: FindQuer
         audioLang,
         resumeS: play.resumeS,
         cloudTried: play.cloudTried,
+        soak: play.soak,
         localBase: opts.localBase(),
         signal: stop.signal,
       },

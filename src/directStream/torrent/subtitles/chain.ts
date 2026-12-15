@@ -56,6 +56,8 @@ export interface SubtitleContext {
   resumeS: number | null;
   /** The play asked the cloud providers first and none could stream the title (the fall-through after `no_source`). */
   cloudTried: boolean;
+  /** The play is a soak play (the soak screen): its borrow waits behind every owner's job and is skipped while the screen is busy. */
+  soak: boolean;
   /** This daemon's origin as ffmpeg reaches it (`http://127.0.0.1:<port>`); the file route is `localBase` + `localUrl`. */
   localBase: string;
   /** Aborted when the session lets go of the torrent (page closed, film ended, shuffle, idle, session end). A growing tier stops its work. */
@@ -114,6 +116,8 @@ export interface SubtitleTierDeps {
   fetch: FetchLike;
   /** DirectStreamService.subtitleText, read at play time; null without direct streaming (phase 6). */
   lend: () => SubtitleLender | null;
+  /** DirectStreamService.screenBusy, read when the borrow tier is reached; unset: never busy. */
+  screenBusy?: () => boolean;
   /** ASS/SSA to WebVTT (phase 6); src/daemon.ts passes ffmpegAssConverter(config.torrent.ffmpegBin). */
   convertAss?: AssConverter;
   /** The extraction of a file's English text track into a growing cue feed (phase 7); null with torrents off. */
@@ -146,7 +150,7 @@ export function buildSubtitleTiers(deps: SubtitleTierDeps): SubtitleTier[] {
     ...(deps.embedded == null ? [] : [embeddedTier(deps.embedded)]),
     // Phase 6: service, borrow. The service tier is left out when neither service may be asked.
     ...(deps.subtitleUrl === null && wyzie === null ? [] : [serviceTier({ baseUrl: deps.subtitleUrl, wyzie, fetch: deps.fetch, torrents: deps.torrents, shelf, log: deps.log })]),
-    borrowTier({ lend: deps.lend, shelf, whisperCovers: deps.whisper != null }),
+    borrowTier({ lend: deps.lend, shelf, whisperCovers: deps.whisper != null, screenBusy: deps.screenBusy }),
     // Phase 8: whisper.
     ...(deps.whisper == null ? [] : [deps.whisper]),
   ];

@@ -4,7 +4,7 @@ import type { Db } from '../../../src/db/client.js';
 import type { StreamCache } from '../../../src/directStream/cache/service.js';
 import { StreamEvidence } from '../../../src/directStream/evidence.js';
 import type { PlayLog } from '../../../src/directStream/playLog/log.js';
-import type { DirectStreamService, SyncSeedResult } from '../../../src/directStream/service.js';
+import type { DirectStreamService, StartingPlay, SyncSeedResult } from '../../../src/directStream/service.js';
 import { movieStreamHooks, startDirectStreaming, type DirectStreamStartIo } from '../../../src/directStream/start.js';
 import type { TorrentStreams } from '../../../src/directStream/torrent/service.js';
 import type { MoviesService } from '../../../src/movies/service.js';
@@ -25,6 +25,7 @@ function fakes(o: { seed?: SyncSeedResult | Error; service?: boolean; closed?: n
   const order: string[] = [];
   const lines: string[] = [];
   const errors: string[] = [];
+  const startingNow: StartingPlay[] = [];
   const service = {
     host: 'pc',
     syncSeed: vi.fn(async () => {
@@ -33,6 +34,7 @@ function fakes(o: { seed?: SyncSeedResult | Error; service?: boolean; closed?: n
       return o.seed ?? seed();
     }),
     evidenceSource: vi.fn(() => null),
+    starting: vi.fn(() => startingNow),
   } as unknown as DirectStreamService;
   const cache = { player: vi.fn(() => null) } as unknown as StreamCache;
   const torrents = { host: 'pc', dropOriginals: vi.fn() } as unknown as TorrentStreams;
@@ -64,7 +66,7 @@ function fakes(o: { seed?: SyncSeedResult | Error; service?: boolean; closed?: n
     log: (l: string) => lines.push(l),
     error: (l: string) => errors.push(l),
   } as unknown as DirectStreamStartIo & { service: ReturnType<typeof vi.fn>; cache: ReturnType<typeof vi.fn>; torrents: ReturnType<typeof vi.fn>; playLog: ReturnType<typeof vi.fn> };
-  return { io, order, lines, errors, service, cache, torrents, playLog, serviceWiring: () => serviceWiring };
+  return { io, order, lines, errors, service, cache, torrents, playLog, startingNow, serviceWiring: () => serviceWiring };
 }
 
 describe('startDirectStreaming', () => {
@@ -159,6 +161,20 @@ describe('startDirectStreaming', () => {
     const s = await startDirectStreaming({ config, db, movies, movieStreams, importPending: false, boundPort: () => null }, f.io);
     expect(s.streaming).toBeNull();
     expect(f.serviceWiring()!.siteFallback).toBeNull();
+  });
+
+  it("screenBusy (soak borrows keep out): true while a stream is on screen or an owner's play is being started", async () => {
+    const f = fakes();
+    const s = await startDirectStreaming({ config: moviesOn(streamConfig()), db, movies, movieStreams: null, importPending: false, boundPort: () => null }, f.io);
+    const w = f.serviceWiring()!;
+    expect(w.screenBusy!()).toBe(false);
+    f.startingNow.push({ kind: 'tv', tmdb_id: 95479, season: 1, episode: 2, title: 'Jujutsu Kaisen', provider: 'torrent', since: '2026-12-15T07:00:00.000Z', stage: 'asking the torrents' });
+    expect(w.screenBusy!()).toBe(true);
+    expect(f.service.starting).toHaveBeenCalledWith(null);
+    f.startingNow.length = 0;
+    expect(w.screenBusy!()).toBe(false);
+    s.streamLive!.report({ sessionId: 's1', titleId: 'M-73K6', ref: { kind: 'tv', tmdbId: 95479, season: 1, episode: 2 }, provider: 'torrent', positionS: 30, durationS: 1440, paused: false });
+    expect(w.screenBusy!()).toBe(true);
   });
 });
 

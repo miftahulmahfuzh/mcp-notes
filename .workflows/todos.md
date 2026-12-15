@@ -88,6 +88,28 @@
     - J6's recipe emptied only the torrentio index; the throwaway daemon's fake 1337x still listed a release so the soak ask played (200) → J6 also writes `empty` to <run>/torrent-sites/mode; then 502 no_source and the row is failed|soak=true (rung 2: R2.6 needs a failed soak ask). Phase 6's soak.sh should do the same.
     - Step 3 minted only phase 3's task (P1-NOTES-SK03), as phase 2's session did for its own (rung 6: the peer's convention)
   - **Bookkeeping**: entry flipped in place (not moved to Completed Tasks) and Quick Stats left untouched, matching phase 2 of this set; the coordinator's integrator reconciles them. Phase 3 ticked in the coordinator's plan index (not committed from here). No successor to unblock: phase 4 mints its own task in its own session.
+- [x] **P1-NOTES-SK04** Phase 4: The owner's play goes first
+  - **Difficulty**: NORMAL
+  - **Type**: Feature
+  - **Context**: Owns `serial(job, priority)` in `service.ts` (replacing the `chain` field), `subtitleText`'s `low`, `TorrentResolveOptions.soak` and its way to the subtitle chain (`torrent/source/*`, `torrent/subtitles/{chain,borrow}.ts`) from C3's `track?.soak` and `diskSession`'s new `soak` parameter, `startTorrents.ts`'s `screenBusy` beside `lend`, `DirectStreamServiceOptions.screenBusy` and its wiring in `start.ts`, tests (contract C4). Exit: a queued `low` job runs after a `normal` job queued later; a soak session's borrow tier is `skipped` while `screenBusy()`; non-soak plays' subtitle chains unchanged; `npm test` passes.
+  - **Status**: completed
+  - **Plan Set**: `/home/miftah/mcp-notes/.workflows/orchestration/soak-screen/PLAN.md` (phase 4 of 6)
+  - **Satisfies**: R3 — The owner's play goes first: a play the owner asks for jumps ahead of a soak resolve/open in the queue (or the soak gets its own chain where it does not need the streaming Chrome). · criteria: R3.2, R3.3
+  - **Depends on**: P1-NOTES-SK03
+  - **Plan**: `.workflows/plan/P1-NOTES-SK04.md`
+  - **Completed**: 2026-12-15 15:39
+  - **Method**: /implement
+  - **Files**: src/directStream/service.ts, src/directStream/start.ts, src/directStream/startTorrents.ts, src/directStream/torrent/source/disk.ts, src/directStream/torrent/source/kept.ts, src/directStream/torrent/source/pasted.ts, src/directStream/torrent/source/race.ts, src/directStream/torrent/source/resolve.ts, src/directStream/torrent/source/torrentSource.ts, src/directStream/torrent/source/types.ts, src/directStream/torrent/subtitles/borrow.ts, src/directStream/torrent/subtitles/chain.ts, tests/unit/directStream/ownerFirst.test.ts, tests/unit/directStream/torrent/subtitles/borrow.test.ts, tests/unit/directStream/torrent/subtitles/context.ts, tests/unit/directStream/torrentSource.test.ts, tests/unit/start/directStreamStart.test.ts, .workflows/todos.md, .workflows/plan/P1-NOTES-SK04.md, .workflows/plan/SOAK_SCREEN_PLAN.md
+  - **Proof**: verified-after-fix — 3 journeys, evidence /tmp/claude-1000/-home-miftah--worktrees-mcp-notes-soak-screen/4c3fd6ad-a0ce-4f83-9426-75a4def2d4b3/scratchpad/evidence (J1.txt, J2.txt, npm-test.txt, neighbor-borrow.txt); neighbor run /home/miftah/.local/state/notesd-verify/1215-153843-398793/evidence
+  - **Drift**:
+    - Line numbers in the plan were pre-phase-3; every edit was placed by symbol, no semantic drift.
+    - J2 reports 9 passed, not the plan's 6: the -t filter 'R3.3' also matches the 3 existing tests of the describe 'borrowTier (R3.3)'. All pass.
+    - First J1 run failed 2 of 5: the plan's tests asserted the runner had been called one setTimeout(0) after the ask, but the queued resolve job does real temp-file I/O (mkdtemp, writeFile) before it calls the runner. Fixed in the test by polling the same assertion with vi.waitFor; production code unchanged from the plan.
+    - The comment on soakChain said 'never on `chain`'; reworded to 'never on `serial`' since the chain field is deleted.
+  - **Decided**:
+    - Step 3 bookkeeping: all six tasks vs only phase 4's -> only P1-NOTES-SK04 (rung 6: the convention phases 1-3 of this swarm recorded)
+    - Two R3.2 tests' mid-state assertions timed with one tick -> polled with vi.waitFor, assertion unchanged (rung 3: the plan's Step 9 says vi.waitFor only polls for a state; a failing check is never relaxed)
+  - **Bookkeeping**: entry flipped in place (not moved to Completed Tasks) and Quick Stats left untouched, matching phases 1-3 of this set. Phase 4 ticked in the worktree's `.workflows/plan/SOAK_SCREEN_PLAN.md` (TaskID cell, Status `phase 4/6 complete`); the coordinator's index was not edited. No successor to unblock: phase 5 mints its own task.
 
 ### [P2] Medium
 

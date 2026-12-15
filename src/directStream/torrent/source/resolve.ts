@@ -59,7 +59,7 @@ export async function resolve(ctx: SourceContext, ref: StreamRef, options: Torre
   candidates = deadLast(candidates, counts);
   dubs = deadLast(dubs, counts);
   const indexes = found.indexes.map(indexAttempt);
-  const play: PlayFacts = { audioLang: options.audioLang, imdbId: options.imdbId, resumeS: options.resumeS ?? null, cloudTried: options.cloudTried === true };
+  const play: PlayFacts = { audioLang: options.audioLang, imdbId: options.imdbId, resumeS: options.resumeS ?? null, cloudTried: options.cloudTried === true, soak: options.soak === true };
   const progress = options.progress;
   const tried = new Set<string>();
   const note: NoteFailure = (c, lasting, why) => {
@@ -94,14 +94,14 @@ export async function resolve(ctx: SourceContext, ref: StreamRef, options: Torre
   return dubbed.ok ? { ...dubbed, attempts: [...firstAttempts, ...dubbed.attempts] } : { ok: false, error: 'no_source', attempts: [...firstAttempts, ...dubbed.attempts, ...left()] };
 }
 
-/** The shuffle button: the session's remaining candidates, in their order, without asking the indexes again. Torrents that failed this title lately are left out. */
-export async function next(ctx: SourceContext, ref: StreamRef, torrent: SessionTorrent, audioLang: string | null): Promise<TorrentResolve> {
+/** The shuffle button: the session's remaining candidates, in their order, without asking the indexes again. Torrents that failed this title lately are left out. `soak`: the session is a soak play. */
+export async function next(ctx: SourceContext, ref: StreamRef, torrent: SessionTorrent, audioLang: string | null, options: { soak?: boolean } = {}): Promise<TorrentResolve> {
   const key = refKey(ref);
   const failed = ctx.failures.remembered(key);
   const marked = await ctx.ears.leftOutByMarks(audioLang);
   const candidates = torrent.candidates.filter((c) => !failed.has(c.infoHash.toLowerCase()) && !marked.has(c.infoHash.toLowerCase()));
   if (torrent.query === null || candidates.length === 0) return { ok: false, error: 'no_source', attempts: [] };
-  const play: PlayFacts = { audioLang, imdbId: torrent.imdbId, resumeS: null, cloudTried: false };
+  const play: PlayFacts = { audioLang, imdbId: torrent.imdbId, resumeS: null, cloudTried: false, soak: options.soak === true };
   // A torrent the shuffle tried and could not play is left out of the title's next plays too.
   return tryCandidates(ctx, ref, torrent.query, candidates, play, ctx.now() + TORRENT_DEADLINE_MS, undefined, (c, lasting, why) => ctx.failures.remember(key, c.infoHash, lasting, why ?? null));
 }
