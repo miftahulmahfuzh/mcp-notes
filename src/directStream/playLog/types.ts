@@ -18,6 +18,10 @@ export interface PlayAsk {
   via: StreamPlayVia;
   ref: StreamRef;
   asked: StreamPlayAsked | null;
+  /** A soak play (the soak screen): its row says `soak`. Read when the row is written. */
+  soak?: boolean;
+  /** A soak play measured while a stream was on screen or being started: its row says `shared_line`. Read when the row is written; ignored without `soak`. */
+  sharedLine?: boolean;
 }
 
 /** The player page's counters since its load (the position report's `stats` key, read once at the route). */

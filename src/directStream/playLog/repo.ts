@@ -25,6 +25,7 @@ export type PlayLogPatch = Partial<
     | 'refreshes'
     | 'switchNote'
     | 'subtitleSource'
+    | 'sharedLine'
     | 'ended'
     | 'endedAt'
   >
@@ -63,6 +64,9 @@ export interface ReattachedRow {
   ownerSwitches: number;
   /** Already counting the carry-on as one more refresh. */
   refreshes: number;
+  /** The row's marks: a soak play, measured on a shared line. */
+  soak: boolean;
+  sharedLine: boolean;
 }
 
 /** What PlayLog writes through (PlayLogRepo; a memory one in tests). */
@@ -125,7 +129,7 @@ export class PlayLogRepo implements PlayLogWriter {
             limit 1
               for update)
       returning id, outcome, info_hash, first_frame_ms, played_ms, stalls, stalled_ms, waits, waited_ms, errors,
-                auto_switches, owner_switches, refreshes`);
+                auto_switches, owner_switches, refreshes, soak, shared_line`);
     const r = res.rows[0];
     if (r === undefined) return null;
     return {
@@ -142,6 +146,8 @@ export class PlayLogRepo implements PlayLogWriter {
       autoSwitches: Number(r.auto_switches),
       ownerSwitches: Number(r.owner_switches),
       refreshes: Number(r.refreshes),
+      soak: r.soak === true,
+      sharedLine: r.shared_line === true,
     };
   }
 
@@ -157,13 +163,13 @@ export class PlayLogRepo implements PlayLogWriter {
 
   // ---- Reads for the health view (stream-play-log phase 3). Every write above is phase 1's. ----
 
-  /** This host's rows asked at or after `since`, newest first, each with its title's name and movie id. */
+  /** This host's rows asked at or after `since`, newest first, each with its title's name and movie id (shared-line rows too: buildHealth counts them apart). */
   async healthRows(host: string, since: Date): Promise<HealthRow[]> {
     const res = await this.db.execute<HealthDbRow>(sql`
       select l.id, l.asked_at, l.kind, l.tmdb_id, l.season, l.episode, l.asked, l.outcome, l.failure,
              l.cloud_failure, l.torrent_failure, l.resolve_ms, l.channel, l.provider_first, l.torrent_index,
              l.height, l.first_frame_ms, l.played_ms, l.stalls, l.stalled_ms, l.waits, l.waited_ms, l.ended,
-             t.title as title_name, mi.id as movie_id
+             l.shared_line, t.title as title_name, mi.id as movie_id
         from stream_play_log l
         left join movie_titles t on t.id = l.kind || '-' || l.tmdb_id::text
         left join movie_ids mi on mi.title_id = t.id
@@ -187,14 +193,14 @@ export class PlayLogRepo implements PlayLogWriter {
    * latest failed ask since that play that asked that channel, or `no_picture` when that channel's latest answer since
    * then was a player that never showed the film (null: not asked there since).
    * A failed ask whose every asked channel ended `error` (an outage, not the title) is left out: it neither lists
-   * the title nor counts in its asks.
+   * the title nor counts in its asks. A row measured on a shared line (`shared_line`) is left out of every part.
    */
   async unhandled(host: string, limit: number): Promise<UnhandledEntry[]> {
     const res = await this.db.execute<UnhandledDbRow>(sql`
       with ok as (
         select kind, tmdb_id, season, episode, max(asked_at) as at
           from stream_play_log
-         where host = ${host} and outcome in ('played', 'site')
+         where host = ${host} and outcome in ('played', 'site') and not shared_line
          group by kind, tmdb_id, season, episode
       ), failed as (
         select l.kind, l.tmdb_id, l.season, l.episode,
@@ -208,7 +214,7 @@ export class PlayLogRepo implements PlayLogWriter {
           left join ok on ok.kind = l.kind and ok.tmdb_id = l.tmdb_id
                       and ok.season is not distinct from l.season
                       and ok.episode is not distinct from l.episode
-         where l.host = ${host} and l.outcome = 'failed'
+         where l.host = ${host} and l.outcome = 'failed' and not l.shared_line
            -- An ask whose every asked channel only errored (the network was down) says nothing about the title.
            and not (coalesce(l.cloud_failure, 'error') = 'error' and coalesce(l.torrent_failure, 'error') = 'error'
                     and (l.cloud_failure is not null or l.torrent_failure is not null))
@@ -222,7 +228,7 @@ export class PlayLogRepo implements PlayLogWriter {
           left join ok on ok.kind = l.kind and ok.tmdb_id = l.tmdb_id
                       and ok.season is not distinct from l.season
                       and ok.episode is not distinct from l.episode
-         where l.host = ${host} and l.outcome = 'no_picture' and l.channel in ('cloud', 'torrent')
+         where l.host = ${host} and l.outcome = 'no_picture' and l.channel in ('cloud', 'torrent') and not l.shared_line
            and (ok.at is null or l.asked_at > ok.at)
          group by l.kind, l.tmdb_id, l.season, l.episode, l.channel
       )
@@ -260,6 +266,8 @@ type ReattachDbRow = {
   auto_switches: number;
   owner_switches: number;
   refreshes: number;
+  soak: boolean;
+  shared_line: boolean;
 };
 
 type HealthDbRow = {
@@ -286,6 +294,7 @@ type HealthDbRow = {
   waits: number;
   waited_ms: number;
   ended: string | null;
+  shared_line: boolean;
   title_name: string | null;
   movie_id: string | null;
 };
@@ -332,6 +341,7 @@ function toHealthRow(r: HealthDbRow): HealthRow {
     waits: Number(r.waits),
     waited_ms: Number(r.waited_ms),
     ended: r.ended,
+    shared_line: r.shared_line === true,
     title: r.title_name ?? `${r.kind}-${r.tmdb_id}`,
     movie_id: r.movie_id,
   };

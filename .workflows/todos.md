@@ -2,12 +2,12 @@
 
 **Package Path**: `.`
 **Package Code**: NOTES
-**Last Updated**: 2026-11-27
-**Total Active Tasks**: 0
+**Last Updated**: 2026-12-15
+**Total Active Tasks**: 1
 
 ## Quick Stats
 - P0 Critical: 0
-- P1 High: 0
+- P1 High: 1
 - P2 Medium: 0
 - P3 Low: 0
 - P4 Backlog: 0
@@ -21,6 +21,24 @@
 ### [P0] Critical
 
 ### [P1] High
+- [x] **P1-NOTES-SK02** Phase 2: Play log marks: soak, shared line, yielded
+  - **Difficulty**: NORMAL
+  - **Type**: Feature
+  - **Context**: Owns `src/db/schema.ts` (`streamPlayLog`: `soak`, `sharedLine`, `ended` check with `yielded`, `stream_play_log_shared_line_check`), `drizzle/0049_stream_play_log_soak.sql`, `src/directStream/playLog/{types,log,repo,health}.ts`, the health route text in `scripts/docs/httpRoutes.ts` / `direct_stream_health` tool / `web/src/moviesApi.ts` / `HealthPage.tsx` reading `shared_line`, `docs/guide/movies.md` ("Stream health" bullet), `features/movies.md`, generated reference docs, tests (contract C2). Exit: a `PlayAsk` with `soak: true` writes `soak = true` on answered and failed rows; `shared()` and `sharedLine` write `shared_line = true`; `ended('yielded')` passes the check; the health view leaves `shared_line` rows out and counts them; `npm test` and `npm run test:int` pass.
+  - **Status**: completed
+  - **Plan Set**: `/home/miftah/mcp-notes/.workflows/orchestration/soak-screen/PLAN.md` (phase 2 of 6)
+  - **Satisfies**: R2, R5 — "Soak sessions never count as "on screen": ... play-log rows carry that they were soak plays." and "The soak yields the line: ... soak rows measured while a stream was on screen are marked shared-line so health does not read them as a bad torrent." · criteria: R2.6, R5.4
+  - **Plan**: `.workflows/plan/P1-NOTES-SK02.md`
+  - **Completed**: 2026-12-15 15:13
+  - **Method**: /implement
+  - **Files**: src/db/schema.ts, drizzle/0049_stream_play_log_soak.sql, drizzle/meta/0049_snapshot.json, drizzle/meta/_journal.json, src/directStream/playLog/types.ts, src/directStream/playLog/log.ts, src/directStream/playLog/repo.ts, src/directStream/playLog/health.ts, src/mcp/streamHealthTool.ts, scripts/docs/httpRoutes.ts, docs/guide/reference/http-api.md, docs/guide/reference/mcp-tools.md, web/src/moviesApi.ts, web/src/components/movies/HealthPage.tsx, web/src/components/movies/HealthPage.test.tsx, docs/guide/movies.md, .claude/skills/verify-notesd/features/movies.md, tests/helpers/playLogRows.ts, tests/helpers/memoryPlayLog.ts, tests/unit/directStream/playLog/log.test.ts, tests/unit/directStream/playLogHealth.test.ts, tests/unit/mcp.streamHealthTool.test.ts, tests/integration/directStream.playLog.int.test.ts, tests/integration/streamPlayLog.health.int.test.ts, tests/integration/moviesTransfer.int.test.ts, .workflows/todos.md, .workflows/plan/P1-NOTES-SK02.md
+  - **Proof**: verified-first-pass — 2 journeys, evidence /home/miftah/.local/state/notesd-verify/1215-150925-286893/evidence
+  - **Drift**:
+    - npm run db:generate needs a DATABASE_URL; this worktree has no .env.local, so it was run with a placeholder URL (generate never connects). The generated migration is exactly what the plan expects.
+  - **Decided**:
+    - The plan's carriedOn code block never wrote a shared() mark that arrived before the reattach answered (the plan's own test 9c failed on it) → one added line in log.ts writes the mark once the reopened row is known to be a soak play (rung 2: contract C2 / exit criteria 'written at once, sticky', over the code block)
+    - Step 3 created only phase 2's task (P1-NOTES-SK02) → phase 1's session minted only its own in its own worktree; six entries here would duplicate and conflict at integration (rung 6: the peer's convention)
+  - **Bookkeeping**: entry flipped in place (not moved to Completed Tasks) and Quick Stats left untouched, matching this repo's swarm precedent, to avoid conflicts with phase 1 in its own worktree; the coordinator's integrator reconciles them. Phase 2 ticked in the coordinator's plan index (not committed from here). No successor to unblock: phases 3-6 mint their own tasks.
 
 ### [P2] Medium
 

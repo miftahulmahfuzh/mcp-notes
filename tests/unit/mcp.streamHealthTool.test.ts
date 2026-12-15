@@ -63,6 +63,17 @@ describe('direct_stream_health and GET /api/stream/health', () => {
     expect(body.next).toBe('Say nothing was played on this machine in the last 7 days.');
   });
 
+  it('route and tool both count the shared-line rows and leave them out', async () => {
+    const reader = readerOf([{ ...SEED[1]!, id: 99, shared_line: true }, ...SEED]);
+    const route = await body(await streamHealthRoutes(deps, { reader }).request('/api/stream/health'));
+    const tool = json(await (await connect(reader)).call({}));
+    expect(route.shared_line).toBe(1);
+    expect(tool.shared_line).toBe(1);
+    expect(route.totals.all.asks).toBe(SEED.length);
+    const tools = await (await connect(reader)).list();
+    expect(tools.find((t) => t.name === 'direct_stream_health')?.description).toContain('shared_line');
+  });
+
   it('is read-only, and answers direct_stream_off without the movie library', async () => {
     const c = await connect(null);
     const tools = await c.list();

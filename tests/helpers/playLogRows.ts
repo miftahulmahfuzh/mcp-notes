@@ -28,6 +28,7 @@ export function row(over: Partial<HealthRow>): HealthRow {
     waits: 0,
     waited_ms: 0,
     ended: null,
+    shared_line: false,
     title: 'Health Film A',
     movie_id: 'M-AAAA',
     ...over,

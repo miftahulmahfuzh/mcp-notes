@@ -1,0 +1,5 @@
+ALTER TABLE "stream_play_log" DROP CONSTRAINT "stream_play_log_ended_check";--> statement-breakpoint
+ALTER TABLE "stream_play_log" ADD COLUMN "soak" boolean DEFAULT false NOT NULL;--> statement-breakpoint
+ALTER TABLE "stream_play_log" ADD COLUMN "shared_line" boolean DEFAULT false NOT NULL;--> statement-breakpoint
+ALTER TABLE "stream_play_log" ADD CONSTRAINT "stream_play_log_shared_line_check" CHECK ("stream_play_log"."soak" or not "stream_play_log"."shared_line");--> statement-breakpoint
+ALTER TABLE "stream_play_log" ADD CONSTRAINT "stream_play_log_ended_check" CHECK (("stream_play_log"."ended" is null or "stream_play_log"."ended" in ('finished', 'closed', 'replaced', 'expired', 'restart', 'yielded')) and ("stream_play_log"."ended" is null) = ("stream_play_log"."ended_at" is null) and ("stream_play_log"."ended" is null or "stream_play_log"."session" is not null));

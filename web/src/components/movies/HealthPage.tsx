@@ -93,6 +93,11 @@ export function percent(x: number | null): string {
   return x === null ? '—' : `${Math.round(x * 100)}%`;
 }
 
+/** The period line's note on the soak plays left out: "2 soak plays on a shared line not counted". */
+export function sharedText(n: number): string {
+  return `${n} soak ${n === 1 ? 'play' : 'plays'} on a shared line not counted`;
+}
+
 const pad = (n: number): string => String(n).padStart(2, '0');
 
 /** "Severance S02E03", or the film's name. */
@@ -119,6 +124,8 @@ export function endedText(p: HealthPlay): string {
       return 'session expired';
     case 'restart':
       return 'daemon restarted';
+    case 'yielded':
+      return 'gave the line to the stream on screen';
     default:
       return p.ended;
   }
@@ -322,11 +329,13 @@ export function HealthPage({ onOpen }: HealthPageProps) {
   }
 
   const since = health?.first_logged_at ?? null;
+  const shared = health !== null && health.days === days ? health.shared_line : 0;
   return (
     <section className="hp mv-content" aria-label="Stream health">
       <div className="cp-head">
         <span className="cp-total" data-testid="hp-period">
           Last {days} days{since === null ? ' · nothing logged yet' : ` · logged since ${relativeDate(since, now, true)}`}
+          {shared > 0 ? ` · ${sharedText(shared)}` : ''}
         </span>
         <div className="cp-bulk" role="group" aria-label="Period">
           {HEALTH_DAYS.map((d) => (

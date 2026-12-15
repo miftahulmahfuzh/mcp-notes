@@ -344,6 +344,13 @@
       "when": 1796608827582,
       "tag": "0048_jira_watch_source",
       "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1797321895009,
+      "tag": "0049_stream_play_log_soak",
+      "breakpoints": true
     }
   ]
 }

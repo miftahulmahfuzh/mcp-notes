@@ -1,7 +1,10 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { Db } from '../../src/db/client.js';
 import { streamPlayLog } from '../../src/db/schema.js';
+import { PlayLog } from '../../src/directStream/playLog/log.js';
 import { PlayLogRepo } from '../../src/directStream/playLog/repo.js';
+import { SessionStore } from '../../src/directStream/sessions.js';
+import type { ResolvedSource } from '../../src/directStream/types.js';
 import { closeTestDb, openTestDb, truncateAll } from './setup.js';
 
 let db: Db;
@@ -63,6 +66,39 @@ describe('PlayLogRepo', () => {
     expect(await repo.bySession('host-a', 'T'.repeat(32))).toMatchObject({ ended: 'closed' });
     expect(await repo.bySession('host-b', 'U'.repeat(32))).toMatchObject({ ended: null });
   });
+
+  it('keeps the soak and shared-line marks, ends a play as yielded, and never puts a play that is no soak play on a shared line', async () => {
+    const repo = new PlayLogRepo(db);
+    const id = await repo.insert({ ...base, asked: 'torrent', outcome: 'no_picture', session: SID, channel: 'torrent', soak: true }, AT);
+    await repo.update('host-a', id, { outcome: 'played', sharedLine: true, ended: 'yielded', endedAt: AT }, AT);
+    expect(await repo.bySession('host-a', SID)).toMatchObject({ soak: true, sharedLine: true, ended: 'yielded' });
+    const plain = await repo.insert({ ...base, outcome: 'failed', failure: 'no_source' }, AT);
+    expect((await db.select().from(streamPlayLog)).find((r) => r.id === plain)).toMatchObject({ soak: false, sharedLine: false });
+    expect(await pgCode(repo.insert({ ...base, outcome: 'failed', failure: 'no_source', sharedLine: true }, AT))).toBe('23514');
+  });
+});
+
+describe('PlayLog over the real table (soak asks)', () => {
+  const SOURCE: ResolvedSource = {
+    provider: 'Torrent', embed_url: 'https://embed.example/e/1', manifest_url: 'https://up.example/hls/master.m3u8', manifest_kind: 'hls',
+    headers: { referer: null, origin: null, user_agent: null }, subtitles: [], best_height: 1080, en_subtitle: false, took_s: 1,
+  };
+
+  it('writes soak = true on the row of a soak ask answered with a session and of one that failed', async () => {
+    const clock = (): Date => AT;
+    const log = new PlayLog({ repo: new PlayLogRepo(db), host: 'host-a', now: clock, sweepEveryMs: 0 });
+    const session = new SessionStore(clock).create({ kind: 'movie', tmdbId: 550 }, SOURCE, []);
+    log.answered({ at: AT, via: 'play', ref: { kind: 'movie', tmdbId: 550 }, asked: 'torrent', soak: true }, session);
+    log.failed({ at: AT, via: 'play', ref: { kind: 'movie', tmdbId: 551 }, asked: 'torrent', soak: true }, new Error('no torrent'));
+    log.failed({ at: AT, via: 'play', ref: { kind: 'movie', tmdbId: 552 }, asked: 'torrent' }, new Error('no torrent'));
+    await log.settled();
+    const rows = (await db.select().from(streamPlayLog)).sort((a, b) => a.tmdbId - b.tmdbId);
+    expect(rows.map((r) => [r.tmdbId, r.outcome, r.soak, r.sharedLine])).toEqual([
+      [550, 'no_picture', true, false],
+      [551, 'failed', true, false],
+      [552, 'failed', false, false],
+    ]);
+  });
 });
 
 describe('PlayLogRepo.reattach (a play carried on after a restart)', () => {
@@ -77,12 +113,19 @@ describe('PlayLogRepo.reattach (a play carried on after a restart)', () => {
     await repo.update('host-a', id, { outcome: 'played', firstFrameMs: 1_200, playedMs: 25_000, stalls: 2, stalledMs: 3_000, waits: 1, waitedMs: 4_000, errors: 1, autoSwitches: 1 }, AT);
     expect(await repo.closeLeftOpen('host-a', LATER)).toBe(1);
     const back = await repo.reattach('host-a', { ...film, was: SID, closedSince: LATER }, NEW, follow, LATER);
-    expect(back).toEqual({ id, outcome: 'played', infoHash: 'a'.repeat(40), firstFrameMs: 1_200, playedMs: 25_000, stalls: 2, stalledMs: 3_000, waits: 1, waitedMs: 4_000, errors: 1, autoSwitches: 1, ownerSwitches: 0, refreshes: 2 });
+    expect(back).toEqual({ id, outcome: 'played', infoHash: 'a'.repeat(40), firstFrameMs: 1_200, playedMs: 25_000, stalls: 2, stalledMs: 3_000, waits: 1, waitedMs: 4_000, errors: 1, autoSwitches: 1, ownerSwitches: 0, refreshes: 2, soak: false, sharedLine: false });
     expect(await repo.bySession('host-a', SID)).toBeNull();
     expect(await repo.bySession('host-a', NEW)).toMatchObject({ id, via: 'play', asked: 'torrent', askedAt: AT, resolveMs: 4_200, torrentIndex: 'torrentio', providerFirst: 'Torrent', providerLast: 'Gamma', subtitleSource: 'stream', ended: null, endedAt: null, refreshes: 2 });
     expect(await db.select().from(streamPlayLog)).toHaveLength(1);
     // Twice is once: the row is open now.
     expect(await repo.reattach('host-a', { ...film, was: SID, closedSince: LATER }, 'M'.repeat(32), follow, LATER)).toBeNull();
+  });
+
+  it('answers the reopened row\'s marks', async () => {
+    const repo = new PlayLogRepo(db);
+    await repo.insert({ ...base, asked: 'torrent', outcome: 'played', session: SID, channel: 'torrent', soak: true, sharedLine: true }, AT);
+    expect(await repo.closeLeftOpen('host-a', LATER)).toBe(1);
+    expect(await repo.reattach('host-a', { ...film, was: SID, closedSince: LATER }, NEW, follow, LATER)).toMatchObject({ soak: true, sharedLine: true });
   });
 
   it('never reopens another host\'s row, another title\'s, a row closed some other way, or one closed before this start', async () => {

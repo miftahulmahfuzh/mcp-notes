@@ -1926,8 +1926,8 @@ export const STREAM_PLAY_OUTCOMES = ['failed', 'no_picture', 'played', 'site'] a
 export type StreamPlayOutcome = (typeof STREAM_PLAY_OUTCOMES)[number]
 export const STREAM_PLAY_CHANNELS = ['cloud', 'torrent', 'cache', 'site'] as const
 export type StreamPlayChannel = (typeof STREAM_PLAY_CHANNELS)[number]
-/** Why a session's row was closed. Null while it is open. */
-export const STREAM_PLAY_ENDS = ['finished', 'closed', 'replaced', 'expired', 'restart'] as const
+/** Why a session's row was closed. Null while it is open. `yielded`: a soak play let go of the line for the stream on screen. */
+export const STREAM_PLAY_ENDS = ['finished', 'closed', 'replaced', 'expired', 'restart', 'yielded'] as const
 export type StreamPlayEnd = (typeof STREAM_PLAY_ENDS)[number]
 
 /**
@@ -1937,6 +1937,8 @@ export type StreamPlayEnd = (typeof STREAM_PLAY_ENDS)[number]
  * keeps its outcome word, its redacted detail and the word each channel ended with (`cloud_failure`,
  * `torrent_failure`; null: that channel was not asked). A session's row holds the page's counters summed over every
  * page load and is closed with `ended`. A `played` row is a successful streaming attempt whatever its length.
+ * `soak`: the ask was a soak play (the soak screen); `shared_line`: a soak play measured while a stream was on
+ * screen, which the health view leaves out (only a soak row can be on a shared line).
  * Neon never held it, so it is not in SHARED_IMPORT_TABLES.
  */
 export const streamPlayLog = pgTable(
@@ -1978,6 +1980,8 @@ export const streamPlayLog = pgTable(
     refreshes: integer('refreshes').notNull().default(0),
     switchNote: text('switch_note'),
     subtitleSource: text('subtitle_source'),
+    soak: boolean('soak').notNull().default(false),
+    sharedLine: boolean('shared_line').notNull().default(false),
     ended: text('ended').$type<StreamPlayEnd>(),
     endedAt: timestamp('ended_at', { withTimezone: true, mode: 'date' }),
     updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
@@ -2004,8 +2008,9 @@ export const streamPlayLog = pgTable(
     ),
     check(
       'stream_play_log_ended_check',
-      sql`(${t.ended} is null or ${t.ended} in ('finished', 'closed', 'replaced', 'expired', 'restart')) and (${t.ended} is null) = (${t.endedAt} is null) and (${t.ended} is null or ${t.session} is not null)`,
+      sql`(${t.ended} is null or ${t.ended} in ('finished', 'closed', 'replaced', 'expired', 'restart', 'yielded')) and (${t.ended} is null) = (${t.endedAt} is null) and (${t.ended} is null or ${t.session} is not null)`,
     ),
+    check('stream_play_log_shared_line_check', sql`${t.soak} or not ${t.sharedLine}`),
     check(
       'stream_play_log_counts_check',
       sql`${t.playedMs} >= 0 and ${t.stalls} >= 0 and ${t.stalledMs} >= 0 and ${t.waits} >= 0 and ${t.waitedMs} >= 0 and ${t.errors} >= 0 and ${t.autoSwitches} >= 0 and ${t.ownerSwitches} >= 0 and ${t.refreshes} >= 0 and (${t.resolveMs} is null or ${t.resolveMs} >= 0) and (${t.firstFrameMs} is null or ${t.firstFrameMs} >= 0)`,

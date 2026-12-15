@@ -20,9 +20,9 @@ export interface PlayLogOptions {
 }
 
 /** What DirectStreamService calls. */
-export type PlayLogSink = Pick<PlayLog, 'answered' | 'carriedOn' | 'failed' | 'site' | 'switched' | 'ended'>;
+export type PlayLogSink = Pick<PlayLog, 'answered' | 'carriedOn' | 'failed' | 'site' | 'switched' | 'ended' | 'shared'>;
 /** What the position route calls. */
-export type PlayLogFeed = Pick<PlayLog, 'report' | 'replaced'>;
+export type PlayLogFeed = Pick<PlayLog, 'report' | 'replaced' | 'shared'>;
 
 /** One session's row as memory holds it between writes. */
 interface SessionTally {
@@ -42,6 +42,10 @@ interface SessionTally {
   /** When the row was last written (ms); null before the first report. */
   lastWriteAt: number | null;
   chain: Promise<void>;
+  /** A soak play (its ask's `soak`, or a carried-on row's). Only a soak play's row is written `shared_line`. */
+  soak: boolean;
+  /** Measured while a stream was on screen (the ask's `sharedLine`, or shared()). Sticky: never set back. */
+  sharedLine: boolean;
 }
 
 const messageOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
@@ -50,6 +54,11 @@ const int4 = (n: number): number => Math.min(Math.max(0, Math.round(n)), 2_147_4
 const msBetween = (from: Date, to: Date): number => int4(to.getTime() - from.getTime());
 /** When the session store counts the session ended (SessionStore.expiresAt: idle too long, or too old). */
 const expiryOf = (s: StreamSession): number => Math.min(s.lastUsedAt.getTime() + SESSION_IDLE_MS, s.createdAt.getTime() + SESSION_MAX_MS);
+/** The marks an ask's row is inserted with: `shared_line` only on a soak play (stream_play_log_shared_line_check). */
+const marksOf = (ask: PlayAsk): { soak: boolean; sharedLine: boolean } => {
+  const soak = ask.soak === true;
+  return { soak, sharedLine: soak && ask.sharedLine === true };
+};
 
 /** A failed ask's detail when the daemon stopped during it. */
 export const STOPPED_DETAIL = 'the daemon stopped during the ask';
@@ -104,6 +113,8 @@ function patchOf(t: SessionTally): PlayLogPatch {
     refreshes: s.refreshes,
     switchNote: s.sourceNote,
     subtitleSource: subtitleSourceOf(s),
+    // Sticky: written whenever it is true, never written back to false.
+    ...(t.soak && t.sharedLine ? { sharedLine: true } : {}),
     ended: t.ended,
     endedAt: t.endedAt,
   };
@@ -115,6 +126,7 @@ function patchOf(t: SessionTally): PlayLogPatch {
  * `writeEveryMs` while it plays, on a switch and at the end; a quiet report (a paused page's beat for the stream on
  * screen) only updates memory. Every call is synchronous and caught; every write is queued per session and caught:
  * a failure is one log line and is dropped. Nothing here can fail, delay or change a play.
+ * A soak play's row says `soak`; one measured while a stream was on screen also says `shared_line` (sticky).
  */
 export class PlayLog {
   private readonly repo: PlayLogWriter;
@@ -146,6 +158,7 @@ export class PlayLog {
       if (this.tallies.has(session.id)) return;
       const now = this.now();
       const torrent = session.torrent;
+      const marks = marksOf(ask);
       const t: SessionTally = {
         session,
         rowId: null,
@@ -159,6 +172,8 @@ export class PlayLog {
         endedAt: null,
         lastWriteAt: null,
         chain: Promise.resolve(),
+        soak: marks.soak,
+        sharedLine: marks.sharedLine,
       };
       this.tallies.set(session.id, t);
       this.armSweep();
@@ -182,6 +197,8 @@ export class PlayLog {
         refreshes: session.refreshes,
         switchNote: session.sourceNote,
         subtitleSource: subtitleSourceOf(session),
+        soak: marks.soak,
+        sharedLine: marks.sharedLine,
       };
       this.queue(t, 'an answered play', async () => {
         t.rowId = await this.repo.insert(row, now);
@@ -193,7 +210,8 @@ export class PlayLog {
    * A play the page carried on after a restart (DirectStreamService.continueSession), now on `session`. It is no new
    * ask: the row its play was closed on as `restart` by this run's start (`was`: the session id the page held) is
    * open again under the new session, and the new page load's counts add to what the row had. With no such row (an
-   * older daemon played it, or the row is gone), nothing is written for it, now or later.
+   * older daemon played it, or the row is gone), nothing is written for it, now or later. The row keeps its `soak`
+   * and `shared_line` marks.
    */
   carriedOn(ref: StreamRef, was: string | null, session: StreamSession): void {
     this.guard('a play carried on after a restart', () => {
@@ -214,6 +232,8 @@ export class PlayLog {
         endedAt: null,
         lastWriteAt: null,
         chain: Promise.resolve(),
+        soak: false,
+        sharedLine: false,
       };
       this.tallies.set(session.id, t);
       this.armSweep();
@@ -233,6 +253,11 @@ export class PlayLog {
           t.base = row;
           t.infoHash = row.infoHash;
           t.rowId = row.id;
+          t.soak = row.soak;
+          // shared() may have been called before the reattach answered: that mark stays.
+          t.sharedLine = t.sharedLine || row.sharedLine;
+          // It could not be written then (the play was not yet known to be a soak play): it is written now.
+          if (t.soak && t.sharedLine && !row.sharedLine) this.write(t, 'a shared line');
         } catch (err) {
           forget();
           throw err;
@@ -258,6 +283,7 @@ export class PlayLog {
         cloudFailure: channels.cloud,
         torrentFailure: channels.torrent,
         resolveMs: msBetween(ask.at, now),
+        ...marksOf(ask),
       };
       this.queue(null, 'a failed play', async () => {
         await this.repo.insert(row, now);
@@ -280,6 +306,7 @@ export class PlayLog {
         channel: 'site',
         providerFirst: site,
         providerLast: site,
+        ...marksOf(ask),
       };
       this.queue(null, 'a site play', async () => {
         await this.repo.insert(row, now);
@@ -338,6 +365,20 @@ export class PlayLog {
       t.ended = 'replaced';
       t.endedAt = this.now();
       this.write(t, 'a replaced play');
+    });
+  }
+
+  /**
+   * The soak play on `sessionId` was measured while a stream was on screen or being started: its row is marked
+   * `shared_line`, for good (the health view leaves it out). Written at once, then with every later write and at the
+   * end. A session with no open play, or a play that is no soak play, gets nothing written.
+   */
+  shared(sessionId: string): void {
+    this.guard('a shared line', () => {
+      const t = this.tallies.get(sessionId);
+      if (t === undefined || t.sharedLine) return;
+      t.sharedLine = true;
+      if (t.soak) this.write(t, 'a shared line');
     });
   }
 

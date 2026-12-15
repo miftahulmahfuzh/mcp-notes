@@ -100,7 +100,7 @@ async function seedPusher(db: Db): Promise<void> {
   )
   await run(
     db,
-    `insert into stream_play_log (host, asked_at, via, kind, tmdb_id, outcome, session, channel, info_hash) values ('pc', '2026-03-01T00:00:00Z', 'play', 'movie', 1, 'played', 'sess-1', 'torrent', $1)`,
+    `insert into stream_play_log (host, asked_at, via, kind, tmdb_id, outcome, session, channel, info_hash, soak, shared_line) values ('pc', '2026-03-01T00:00:00Z', 'play', 'movie', 1, 'played', 'sess-1', 'torrent', $1, true, true)`,
     [HASH_A],
   )
 }
@@ -182,9 +182,9 @@ describe('carrying the movie data to the other machine', () => {
       { info_hash: HASH_B, tag_languages: null, heard_language: 'ko' },
     ])
     // The play log stays the pushing machine's; only a provider a site gave is carried; nothing that points at bytes or health.
-    expect(await rows(gpd, `select host, outcome from stream_play_log order by asked_at`)).toEqual([
-      { host: 'pc', outcome: 'played' },
-      { host: 'pc', outcome: 'failed' },
+    expect(await rows(gpd, `select host, outcome, soak, shared_line from stream_play_log order by asked_at`)).toEqual([
+      { host: 'pc', outcome: 'played', soak: true, shared_line: true },
+      { host: 'pc', outcome: 'failed', soak: false, shared_line: false },
     ])
     expect(await rows(gpd, `select name from stream_providers`)).toEqual([{ name: 'Found' }])
     expect(await count(gpd, 'stream_provider_health')).toBe(0)

@@ -41,7 +41,10 @@
   per torrent index or cloud provider, asks, played (a short play counts), `success_rate`, medians of time to
   answer and first frame, stalls per hour, `stalled_share`, `hd_share`; failures by word; the latest 30 asks;
   and `unhandled`, over all time, every film or episode whose asks failed and that has not played since, with
-  `cloud_failure`/`torrent_failure`. The page: "By channel" with sources and failure chips, "Could not be
+  `cloud_failure`/`torrent_failure`.
+  `shared_line` counts the period's soak plays measured while a stream was on screen; those rows are in no figure,
+  not in `recent` and not in `unhandled`, and the page's period line says `N soak plays on a shared line not counted`
+  (soak-screen phase 2's Proof, J2). The page: "By channel" with sources and failure chips, "Could not be
   played" (`no torrent found`, `no cloud source`, ...), "Latest plays"; an empty period says `Nothing was played
   in the last 7 days.` Proof: `tests/unit/directStream/playLogHealth.test.ts`, `tests/unit/mcp.streamHealthTool.test.ts`,
   `tests/integration/streamPlayLog.health.int.test.ts`, `web/src/components/movies/HealthPage.test.tsx`; on a
