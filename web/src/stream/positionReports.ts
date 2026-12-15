@@ -1,3 +1,4 @@
+import { bufferAheadOf } from './evidenceLog';
 import { round1, type PlayerHost } from './playerState';
 import { postPosition, type PositionAnswer, type PositionReport } from './session';
 
@@ -19,7 +20,12 @@ export interface ReportExtra {
 }
 
 /** The body of a position report, or null when the film has no position to report yet. */
-export function positionReport(video: Pick<HTMLVideoElement, 'currentTime' | 'duration' | 'paused'>, extra: ReportExtra, stats: PositionReport['stats']): PositionReport | null {
+export function positionReport(
+  video: Pick<HTMLVideoElement, 'currentTime' | 'duration' | 'paused'>,
+  extra: ReportExtra,
+  stats: PositionReport['stats'],
+  bufferS: number | null,
+): PositionReport | null {
   const ended = extra.ended === true;
   const duration = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : null;
   const position = ended && duration !== null ? duration : video.currentTime;
@@ -32,6 +38,7 @@ export function positionReport(video: Pick<HTMLVideoElement, 'currentTime' | 'du
     ...(extra.beat === true ? { beat: true } : {}),
     ...(extra.closed === true ? { closed: true } : {}),
     stats,
+    buffer_s: bufferS,
   };
 }
 
@@ -61,7 +68,7 @@ export class PositionReports {
   send(extra: ReportExtra = {}): void {
     const { host } = this;
     if (host.session() === null) return;
-    const report = positionReport(host.video, extra, host.stats().report());
+    const report = positionReport(host.video, extra, host.stats().report(), bufferAheadOf(host.video));
     if (report === null) return;
     host.set({ reportedS: report.position_s });
     const asked = host.sessionId();

@@ -132,6 +132,8 @@ export interface PositionReport {
   closed?: boolean;
   /** The page's counters since it loaded this session; sent with every report. */
   stats: PlayStatsReport;
+  /** Seconds buffered ahead of the position (evidenceLog.ts bufferAheadOf); null when the browser cannot say. The daemon reads a thin buffer of the stream on screen as the line running short. */
+  buffer_s: number | null;
 }
 
 const KINDS: readonly string[] = ['hls', 'dash', 'mp4'];

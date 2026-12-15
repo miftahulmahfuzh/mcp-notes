@@ -14,6 +14,7 @@ import { StreamEvidence } from './evidence.js';
 import { PlayLog } from './playLog/log.js';
 import { PlayLogRepo } from './playLog/repo.js';
 import { DirectStreamRepo } from './repo.js';
+import { ScreenWatch } from './screenWatch.js';
 import { buildDirectStreamService, type DirectStreamService } from './service.js';
 import { buildStreamChecks, buildTorrentHearer, type StreamChecksIo } from './startChecks.js';
 import { buildStreamSubtitles, type StreamSubtitlesIo, type WyzieAccess } from './startSubtitles.js';
@@ -39,6 +40,8 @@ export interface DirectStreamWiring {
   warp: WarpSwitch;
   /** The stream on screen in the player page; null without the library. */
   streamLive: StreamLive | null;
+  /** The screen guard (screenWatch.ts): what a soak play gives way to; null without the library. Fed by the position route. */
+  screenWatch: ScreenWatch | null;
   streamEvidence: StreamEvidence | null;
   directStream: DirectStreamService | null;
   streamCache: StreamCache | null;
@@ -111,6 +114,15 @@ export async function startDirectStreaming(input: DirectStreamStartInput, io: Di
   let directStream: DirectStreamService | null = null;
   let torrents: TorrentStreams | null = null;
   let streamCache: StreamCache | null = null;
+  // The screen guard: a stream on screen (soak pages never feed streamLive) or an owner's play being started (starting()
+  // leaves soak plays out). The position route feeds it every report of a page that is not a soak page.
+  const screenWatch =
+    streamLive === null
+      ? null
+      : new ScreenWatch({
+          onScreen: () => streamLive.current()?.session_id ?? null,
+          starting: () => (directStream?.starting(streamLive.current()?.session_id ?? null).length ?? 0) > 0,
+        });
   // This machine's stream evidence log: every pass-through answer and session change. A snapshot reads the live
   // session back through the service and the stream on screen through streamLive.
   const streamEvidence = !directOn
@@ -161,9 +173,10 @@ export async function startDirectStreaming(input: DirectStreamStartInput, io: Di
         : siteFallback({ runner: streaming, remembered: (ref) => movieStreams.channel(ref), title: (ref) => movieStreams.titleNames(ref), streams: movieStreams }),
     warp,
     playLog,
-    // A soak play's subtitle borrow keeps out of the streaming Chrome while the owner watches a stream or starts a
-    // play. Neither reader counts a soak play (phase 3). Phase 5 replaces this with ScreenWatch.busy.
-    screenBusy: () => streamLive?.current() != null || (directStream?.starting(null).length ?? 0) > 0,
+    // A soak play's subtitle borrow keeps out of the streaming Chrome while the screen is busy (phase 4), and the soak
+    // gives way to the stream on screen (phase 5): both read the one screen guard.
+    screenBusy: () => screenWatch?.busy() ?? false,
+    screenWatch,
     hooks: movieStreams === null ? undefined : movieStreamHooks(movieStreams, animeMapper),
   });
   if (directStream !== null) {
@@ -194,6 +207,7 @@ export async function startDirectStreaming(input: DirectStreamStartInput, io: Di
     streaming,
     warp,
     streamLive,
+    screenWatch,
     streamEvidence,
     directStream,
     streamCache,

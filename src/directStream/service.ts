@@ -26,7 +26,8 @@ import { readMagnet } from './torrent/origins.js';
 import { namesCloud, namesTorrent, PREFERRED_TORRENT_HEIGHT, SUBTITLES_PENDING, TORRENT_PROVIDER, type TorrentSource, type TorrentResolve, type TorrentResolveOptions, type MagnetReport } from './torrent/source.js';
 import type { TorrentCandidateList } from './torrent/candidates.js';
 import type { TorrentMark, TorrentMarks } from './torrent/marks.js';
-import { TORRENT_WARP_AUTO, torrentThroughWarp, WARP_ATTEMPT, WarpHolds, type TorrentWarp } from './torrentWarp.js';
+import type { ScreenGuard } from './screenWatch.js';
+import { TORRENT_WARP_AUTO, torrentThroughWarp, WARP_ATTEMPT, WarpFrozen, WarpHolds, type TorrentWarp } from './torrentWarp.js';
 import type { WarpSwitch } from '../streaming/warp.js';
 import { downloadWarpOf, type DownloadWarp } from './downloads/warp.js';
 import type { SyncInput } from './torrent/subtitles/synced.js';
@@ -36,6 +37,7 @@ import {
   type RememberedChannel,
   isEnglish,
   refLabel,
+  soakHeld,
   toStreamRef,
   type ManifestKind,
   type ResolveAttempt,
@@ -279,6 +281,11 @@ interface PlayTrack {
    * it (the torrent source's options, WARP) reads `track?.soak === true`; unset: an owner's play.
    */
   soak?: boolean;
+  /**
+   * A soak play the stream on screen took the line from while it was being started (yieldToScreen): it ends with this
+   * error before its page opens, or right after, and writes no play-log row. Unset or null: it goes on.
+   */
+  held?: DirectStreamError | null;
 }
 
 /** How a play is asked for (`play`, `playWithin`). */
@@ -318,6 +325,9 @@ export const PLAY_PAGE_GRACE_MS = 30_000;
 export const PLAY_OUTCOME_KEEP_MS = 10 * 60_000;
 /** At most this many such outcomes are kept; the oldest goes first. */
 export const PLAY_OUTCOMES_MAX = 50;
+
+/** What a soak play held for the stream on screen answers. */
+export const SCREEN_PRESSURE_HELD = 'The stream on screen stalled within the last 30 s or is short of buffer: the soak play is held; ask again later.';
 
 /** A job's place in the streaming Chrome's queue (serial): `low` waits while any `normal` job waits. */
 type SerialPriority = 'normal' | 'low';
@@ -404,6 +414,12 @@ export interface DirectStreamServiceOptions {
    * play throws `soak_off` and starts nothing.
    */
   soakScreen?: boolean;
+  /**
+   * The screen guard (screenWatch.ts): a soak play is held while the stream on screen stalls or runs short of buffer,
+   * WARP is never switched for a soak ask while a stream is on screen or a play is being started, and the soak sessions
+   * playing give way when the stream on screen starts to stall. Null or unset: a soak play is as any torrent play.
+   */
+  screenWatch?: ScreenGuard | null;
 }
 
 const messageOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
@@ -573,12 +589,17 @@ export class DirectStreamService {
   private readonly continuing = new Map<string, Promise<StreamSession>>();
   /** The torrent asks holding WARP on (torrentWarp.ts): the last to let go puts back what this service switched on. */
   private readonly warpHolds: WarpHolds | null;
+  /** The soak plays being started (their PlayInFlight), so the yield can hold each from outside the play (yieldToScreen). */
+  private readonly soakAsks = new Set<PlayTrack>();
+  /** The soak sessions that gave the line to the stream on screen: never carried on (continueSession). */
+  private readonly yielded = new Set<string>();
   /** The next episode, fetched while this one plays; null when the daemon does not (ahead.ts). */
   private readonly ahead: EpisodeAhead | null;
 
   constructor(private readonly opts: DirectStreamServiceOptions) {
     this.repo = opts.repo;
-    this.warpHolds = opts.warp == null ? null : new WarpHolds(opts.warp.switch);
+    this.warpHolds =
+      opts.warp == null ? null : new WarpHolds(opts.warp.switch, { ...(opts.warp.putBackEvery === undefined ? {} : { every: opts.warp.putBackEvery }), log: (line) => this.log(line) });
     this.runner = opts.runner;
     this.now = opts.now ?? (() => new Date());
     this.sessions = opts.sessions ?? new SessionStore(this.now);
@@ -590,6 +611,8 @@ export class DirectStreamService {
     // A session the store drops closes its play log row (`expired`), unless its page closed it first.
     this.sessions.onEnd((session) => this.opts.playLog?.ended(session, 'expired'));
     this.ahead = opts.ahead === true ? this.buildAhead() : null;
+    // The stream on screen starts to stall or runs short of buffer: the soak gives way.
+    opts.screenWatch?.onPressure(() => this.yieldToScreen());
   }
 
   private buildAhead(): EpisodeAhead {
@@ -727,6 +750,7 @@ export class DirectStreamService {
   async play(input: StreamRefInput, options: PlayOptions = {}): Promise<PlayAnswer> {
     const ref = toStreamRef(input);
     this.checkSoak(options);
+    this.holdForScreen(ref, options);
     return this.begin(ref, options).promise;
   }
 
@@ -738,6 +762,7 @@ export class DirectStreamService {
   async playWithin(input: StreamRefInput, options: PlayOptions, waitMs: number): Promise<{ pending: false; result: PlayAnswer } | PendingPlay> {
     const ref = toStreamRef(input);
     this.checkSoak(options);
+    this.holdForScreen(ref, options);
     const key = playKey(ref, options.provider ?? null, options.magnet ?? null, options.screen ?? null);
     this.sweepOutcomes();
     const kept = this.outcomes.get(key);
@@ -795,6 +820,13 @@ export class DirectStreamService {
     if ((options.screen ?? null) === 'soak' && (options.magnet ?? null) === null && !namesTorrent(options.provider)) {
       throw new Error('direct stream: a soak play names the torrents or a magnet');
     }
+  }
+
+  /** A soak play while the stream on screen stalled within the last 30 s or is short of buffer: held, nothing starts. */
+  private holdForScreen(ref: StreamRef, options: PlayOptions): void {
+    if (options.screen !== 'soak' || this.opts.screenWatch?.pressure() !== true) return;
+    this.log(`[notesd] direct stream: soak play of ${refLabel(ref)} held: the stream on screen stalled or is short of buffer`);
+    throw soakHeld('screen_pressure', SCREEN_PRESSURE_HELD);
   }
 
   /**
@@ -870,29 +902,39 @@ export class DirectStreamService {
     };
     // The play log's row of this ask (playLog/): written behind the answer, never part of it. A soak ask's row says so.
     const ask: PlayAsk = { at: entry.since, via: 'play', ref, asked: askedOf(provider, options.magnet ?? null), ...(soak ? { soak: true } : {}) };
+    // A soak ask's row says whether the screen was busy at any time since it was asked (shared_line).
+    const logged = (): PlayAsk => (soak ? this.soakAsk(ask) : ask);
+    if (soak) this.soakAsks.add(entry);
     this.nameIt(entry);
-    entry.promise = this.playNow(ref, options, entry).then(
+    entry.promise = this.playNow(ref, options, entry)
+      .then((result) => this.unlessHeld(entry, result))
+      .then(
       (result) => {
+        this.opts.screenWatch?.busy(); // a sample while an owner's play is still listed as starting
+        this.soakAsks.delete(entry);
         if (isSitePlay(result)) {
           // A streaming site's own player plays it: no page of this daemon will report, so the play is no longer starting.
           entry.opened = { sessionId: '', at: this.now().getTime() };
           entry.stage = `playing on ${result.site}`;
           if (this.inFlight.get(key) === entry) this.inFlight.delete(key);
-          this.opts.playLog?.site(ask, result.site);
+          this.opts.playLog?.site(logged(), result.site);
         } else {
           entry.opened = { sessionId: result.session.session_id, at: this.now().getTime() };
           entry.stage = 'opened: waiting for the player page';
           const session = this.sessions.peek(result.session.session_id);
-          if (session !== null) this.opts.playLog?.answered(ask, session);
+          if (session !== null) this.opts.playLog?.answered(logged(), session);
         }
         if (entry.waited) this.keepOutcome(key, result, null);
         return result;
       },
       (err: unknown) => {
+        this.opts.screenWatch?.busy(); // a sample before the play stops counting as starting
+        this.soakAsks.delete(entry);
         entry.failed = true;
         if (this.inFlight.get(key) === entry) this.inFlight.delete(key);
         this.logFailedPlay(entry, err);
-        this.opts.playLog?.failed(ask, err);
+        // A held soak ask says nothing of its title: no row.
+        if (!(err instanceof DirectStreamError && err.code === 'soak_held')) this.opts.playLog?.failed(logged(), err);
         if (entry.waited) this.keepOutcome(key, null, err);
         throw err;
       },
@@ -900,7 +942,66 @@ export class DirectStreamService {
     // A caller answered `pending` no longer waits: the failure was logged above.
     entry.promise.catch(() => undefined);
     this.inFlight.set(key, entry);
+    this.opts.screenWatch?.busy(); // a sample of the screen as the ask begins (an owner's ask is starting now)
     return entry;
+  }
+
+  /** A soak ask as its row is written: `sharedLine` when a stream was on screen or a play was being started since it was asked. */
+  private soakAsk(ask: PlayAsk): PlayAsk {
+    const screen = this.opts.screenWatch ?? null;
+    return screen === null ? ask : { ...ask, sharedLine: screen.busySince(ask.at) };
+  }
+
+  /** A soak play held while it was being started, whose page opened anyway: the session ends and the hold is thrown. */
+  private unlessHeld(track: PlayTrack, result: PlayAnswer): PlayAnswer {
+    const held = track.held ?? null;
+    if (held === null) return result;
+    if (!isSitePlay(result)) this.dropHeld(result.session.session_id);
+    throw held;
+  }
+
+  /** Ends a held soak play's session (its torrent let go by the store's end listener) and refuses to carry it on. */
+  private dropHeld(sessionId: string): void {
+    this.rememberYielded(sessionId);
+    const session = this.sessions.peek(sessionId);
+    if (session !== null) this.sessions.end(session);
+  }
+
+  private rememberYielded(sessionId: string): void {
+    this.yielded.add(sessionId);
+    if (this.yielded.size > MAX_SESSIONS) this.yielded.delete(this.yielded.values().next().value as string);
+  }
+
+  /**
+   * The stream on screen started to stall or ran short of buffer (ScreenWatch.onPressure). Every soak play being
+   * started is held (it ends with `soak_held` / `screen_pressure` before its page opens). Every soak session holding a
+   * torrent gives way: the torrent is let go, the session ends, and its row is ended `yielded`.
+   */
+  private yieldToScreen(): void {
+    let held = 0;
+    for (const track of this.soakAsks) {
+      if (track.held != null) continue;
+      track.held = soakHeld('screen_pressure', SCREEN_PRESSURE_HELD, [...track.attempts]);
+      held += 1;
+    }
+    let gave = 0;
+    for (const session of this.sessions.live()) {
+      if (session.screen !== 'soak' || session.torrent === null || !session.torrent.held) continue;
+      this.yieldSession(session);
+      gave += 1;
+    }
+    if (held + gave > 0) this.log(`[notesd] direct stream: the stream on screen stalled or ran short of buffer: ${gave} soak play(s) gave way, ${held} held`);
+  }
+
+  private yieldSession(session: StreamSession): void {
+    this.rememberYielded(session.id);
+    // Its play is no longer being started, nor is a kept outcome of it an answer.
+    for (const [key, e] of this.inFlight) if (e.opened?.sessionId === session.id) this.inFlight.delete(key);
+    for (const [key, kept] of this.outcomes) if (kept.result !== null && !isSitePlay(kept.result) && kept.result.session.session_id === session.id) this.outcomes.delete(key);
+    // `yielded` first: the store's end listener then finds the row closed and writes no `expired`.
+    this.opts.playLog?.ended(session, 'yielded');
+    this.sessions.end(session);
+    this.log(`[notesd] direct stream: the soak play of ${refLabel(session.ref)} gave the line to the stream on screen: its torrent ${session.torrent?.name ?? ''} is let go and the session ended`);
   }
 
   /** Keeps the outcome of a play answered `pending` for its next ask: for PLAY_OUTCOME_KEEP_MS, and never more than PLAY_OUTCOMES_MAX of them. */
@@ -1006,6 +1107,11 @@ export class DirectStreamService {
     if (magnet !== null) session.pastedTorrent = session.torrent?.infoHash ?? null;
     track.stage = 'opening the player page';
     track.attempts = session.attempts;
+    // The stream on screen took the line while this soak play was being started: its page never opens.
+    if (track.held != null) {
+      this.dropHeld(session.id);
+      throw track.held;
+    }
     return this.openPage(session);
   }
 
@@ -1232,9 +1338,11 @@ export class DirectStreamService {
       });
       return { ...last, attempts: [...found.attempts, ...last.attempts] };
     };
-    const out = await this.throughWarp(ref, await ask(), ask);
+    const out = await this.throughWarp(ref, await ask(), ask, soak);
     const attempts = [...before, ...out.attempts];
     if (!out.ok) {
+      // A soak play held while it was being started: its failure says nothing of the title (no channel failure, no row).
+      if (track?.held != null) throw track.held;
       await this.failed(ref, 'torrent');
       if (cloud !== null && cloud.code === 'resolve_failed') {
         throw new DirectStreamError('resolve_failed', cloud.message, { ...(cloud.reason === null ? {} : { reason: cloud.reason }), attempts });
@@ -1275,7 +1383,8 @@ export class DirectStreamService {
         ...(soak ? { soak: true } : {}),
         ...(track === null ? {} : { progress: (p) => { track.stage = p.stage; track.attempts = [...p.attempts]; } }),
       });
-    const out = await this.throughWarp(ref, await ask(), ask);
+    const out = await this.throughWarp(ref, await ask(), ask, soak);
+    if (!out.ok && track?.held != null) throw track.held;
     if (!out.ok) throw new DirectStreamError('no_source', `The pasted torrent could not stream ${refLabel(ref)}.`, { attempts: out.attempts });
     const session = this.sessions.createTorrent(ref, out.source, out.attempts, startS, audioLang, out.torrent);
     this.followTorrent(session);
@@ -1353,14 +1462,31 @@ export class DirectStreamService {
   /**
    * A torrent ask that found no peer at all, on the office network with WARP off (torrentWarp.ts): a hint in the
    * answer, or with the automatic flip WARP on and one more ask, the failed swarms tried again. Anything else as is.
+   * `soak`: a soak play's ask. While a stream is on screen or a play is being started, WARP is never switched for it:
+   * it is held (`soak_held`, `warp_frozen`), which writes no row and no channel failure. Otherwise as any torrent play.
    */
-  private async throughWarp(ref: StreamRef, out: TorrentResolve, again: () => Promise<TorrentResolve>): Promise<TorrentResolve> {
+  private async throughWarp(ref: StreamRef, out: TorrentResolve, again: () => Promise<TorrentResolve>, soak: boolean): Promise<TorrentResolve> {
     const warp = this.opts.warp ?? null;
     if (out.ok || warp === null || this.warpHolds === null) return out;
-    const next = await torrentThroughWarp(warp, this.warpHolds, out, () => {
-      this.torrentSource()?.forgetNoPeers(ref);
-      return again();
-    });
+    const screen = this.opts.screenWatch ?? null;
+    let next: TorrentResolve;
+    try {
+      next = await torrentThroughWarp(
+        warp,
+        this.warpHolds,
+        out,
+        () => {
+          this.torrentSource()?.forgetNoPeers(ref);
+          return again();
+        },
+        { soak: soak && screen !== null ? { busy: () => screen.busy() } : null },
+      );
+    } catch (err) {
+      if (!(err instanceof WarpFrozen)) throw err;
+      const frozen: ResolveAttempt = { provider: WARP_ATTEMPT, outcome: 'skipped', took_s: null, detail: err.message };
+      this.log(`[notesd] direct stream: ${refLabel(ref)}: WARP: frozen for a soak play: ${err.message}`);
+      throw soakHeld('warp_frozen', `The soak play is held: ${err.message}.`, [...out.attempts, frozen]);
+    }
     const added = next.attempts.find((a) => a.provider === WARP_ATTEMPT);
     if (added !== undefined) this.log(`[notesd] direct stream: ${refLabel(ref)}: WARP: ${added.outcome}: ${added.detail}`);
     return next;
@@ -1960,6 +2086,8 @@ export class DirectStreamService {
   async continueSession(input: StreamRefInput, from: ContinueFrom = {}): Promise<{ continued: boolean; session: SessionInfo }> {
     const ref = toStreamRef(input);
     const was = from.was ?? null;
+    // A soak session that gave the line to the stream on screen is over: never carried on, and no new session is made.
+    if (was !== null && this.yielded.has(was)) throw new DirectStreamError('unknown_session', 'That soak session gave the line to the stream on screen and ended; it is not carried on.');
     if (was !== null) {
       const alive = this.sessions.get(was);
       if (alive !== null) return { continued: false, session: await this.sessionInfo(alive) };
@@ -2771,6 +2899,8 @@ export interface DirectStreamWiring {
   playLog?: PlayLogSink | null;
   /** True while a stream other than a soak play is on screen or an owner's play is being started; unset: never. */
   screenBusy?: () => boolean;
+  /** The screen guard (screenWatch.ts); null or unset: none. */
+  screenWatch?: ScreenGuard | null;
 }
 
 /** Test seams. */
@@ -2812,6 +2942,7 @@ export function buildDirectStreamService(
     siteFallback: wiring.siteFallback ?? null,
     playLog: wiring.playLog ?? null,
     screenBusy: wiring.screenBusy,
+    screenWatch: wiring.screenWatch ?? null,
     soakScreen: ds.soakScreen === true,
     ahead: ds.ahead === true,
     firstProvider: ds.firstProvider ?? null,

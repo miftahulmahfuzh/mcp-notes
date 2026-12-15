@@ -36,11 +36,12 @@ function setup(
     now: opts.now,
   });
   controllers.push(controller);
-  // A position body without its `stats` (the counters have their own describe, R1.6); other bodies as sent.
+  // A position body without its `stats` and `buffer_s` (the counters and the buffer have their own tests); other bodies as sent.
   const withoutStats = (url: string, body: unknown): unknown => {
     if (!url.endsWith('/position') || body === null || typeof body !== 'object') return body;
     const rest = { ...(body as Record<string, unknown>) };
     delete rest.stats;
+    delete rest.buffer_s;
     return rest;
   };
   const posts = (url = `${S1}/position`) => calls.filter((c) => c.method === 'POST' && c.url === url).map((c) => withoutStats(url, c.body));

@@ -4,6 +4,7 @@ import type { Db } from '../../../src/db/client.js';
 import type { StreamCache } from '../../../src/directStream/cache/service.js';
 import { StreamEvidence } from '../../../src/directStream/evidence.js';
 import type { PlayLog } from '../../../src/directStream/playLog/log.js';
+import { ScreenWatch } from '../../../src/directStream/screenWatch.js';
 import type { DirectStreamService, StartingPlay, SyncSeedResult } from '../../../src/directStream/service.js';
 import { movieStreamHooks, startDirectStreaming, type DirectStreamStartIo } from '../../../src/directStream/start.js';
 import type { TorrentStreams } from '../../../src/directStream/torrent/service.js';
@@ -175,6 +176,24 @@ describe('startDirectStreaming', () => {
     expect(w.screenBusy!()).toBe(false);
     s.streamLive!.report({ sessionId: 's1', titleId: 'M-73K6', ref: { kind: 'tv', tmdbId: 95479, season: 1, episode: 2 }, provider: 'torrent', positionS: 30, durationS: 1440, paused: false });
     expect(w.screenBusy!()).toBe(true);
+  });
+
+  it('one screen guard beside the stream on screen: busy while a stream is on screen, read by the service', async () => {
+    const f = fakes();
+    const s = await startDirectStreaming({ config: moviesOn(streamConfig()), db, movies, movieStreams: null, importPending: false, boundPort: () => null }, f.io);
+    expect(s.screenWatch).toBeInstanceOf(ScreenWatch);
+    expect(f.serviceWiring()?.screenWatch).toBe(s.screenWatch);
+    expect(s.screenWatch?.busy()).toBe(false);
+    expect(f.serviceWiring()?.screenBusy?.()).toBe(false);
+    s.streamLive?.report({ sessionId: 'S1', titleId: 'M-0001', ref: { kind: 'movie', tmdbId: 550 }, provider: 'Alpha', positionS: 10, durationS: 600, paused: false });
+    expect(s.screenWatch?.busy()).toBe(true);
+    expect(f.serviceWiring()?.screenBusy?.()).toBe(true);
+  });
+
+  it('without the library: no screen guard', async () => {
+    const f = fakes({ service: false });
+    const s = await startDirectStreaming({ config: startConfig(), db, movies: null, movieStreams: null, importPending: false, boundPort: () => null }, f.io);
+    expect(s.screenWatch).toBeNull();
   });
 });
 

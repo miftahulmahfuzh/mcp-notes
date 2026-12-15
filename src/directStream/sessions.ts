@@ -288,6 +288,12 @@ export class SessionStore {
     session.refreshedAt = this.now();
   }
 
+  /** Ends a live session now (a soak session that gave the line to the stream on screen): its end listeners run as for an expired one. Not held here: nothing. */
+  end(session: StreamSession): void {
+    if (this.sessions.get(session.id) !== session) return;
+    this.drop(session);
+  }
+
   expiresAt(session: StreamSession): Date {
     return new Date(Math.min(session.lastUsedAt.getTime() + SESSION_IDLE_MS, session.createdAt.getTime() + SESSION_MAX_MS));
   }

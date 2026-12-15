@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { noPeersAtAll, torrentThroughWarp, WARP_ATTEMPT, WarpHolds, type TorrentWarp } from '../../src/directStream/torrentWarp.js';
+import { noPeersAtAll, torrentThroughWarp, WARP_ATTEMPT, WarpFrozen, WarpHolds, type TorrentWarp } from '../../src/directStream/torrentWarp.js';
 import { NO_FILE_LIST } from '../../src/directStream/torrent/source.js';
 import type { TorrentResolve } from '../../src/directStream/torrent/source.js';
 import type { ResolveAttempt } from '../../src/directStream/types.js';
@@ -141,6 +141,73 @@ describe('WARP held by two torrent asks at once', () => {
     await torrentThroughWarp({ switch: sw, auto: true }, holds, failed([noPeers('B')]), again);
     expect(again).not.toHaveBeenCalled();
     expect(sw.calls).toEqual(['status', 'status']);
+  });
+});
+
+describe('WARP for a soak ask', () => {
+  const every = () => {
+    const ticks: Array<() => void> = [];
+    return { ticks, every: (fn: () => void) => (ticks.push(fn), () => void ticks.splice(ticks.indexOf(fn), 1)) };
+  };
+  const flush = () => new Promise((r) => setTimeout(r, 0));
+
+  it('R4.1: while the screen is busy, a WARP that is off is never switched: WarpFrozen, nothing asked again', async () => {
+    const sw = fakeWarp(office);
+    const again = vi.fn();
+    await expect(torrentThroughWarp({ switch: sw, auto: true }, new WarpHolds(sw), failed([noPeers('A')]), again, { soak: { busy: () => true } })).rejects.toBeInstanceOf(WarpFrozen);
+    expect(sw.calls).toEqual(['status']);
+    expect(again).not.toHaveBeenCalled();
+  });
+
+  it('R4.3: with nothing on screen a soak ask switches WARP and asks again, as an owner ask does', async () => {
+    const sw = fakeWarp(office);
+    const out = await torrentThroughWarp({ switch: sw, auto: true }, new WarpHolds(sw), failed([noPeers('A')]), async () => played, { soak: { busy: () => false } });
+    expect(out.ok).toBe(true);
+    expect(sw.calls).toEqual(['status', 'on']);
+  });
+
+  it('R4.2: a soak ask last to let go while the screen became busy leaves WARP on, and it goes off once the screen is idle', async () => {
+    const sw = fakeWarp(office);
+    const e = every();
+    const holds = new WarpHolds(sw, { every: e.every });
+    let busy = false;
+    const out = await torrentThroughWarp({ switch: sw, auto: true }, holds, failed([noPeers('A')]), async () => {
+      busy = true;
+      return failed([noPeers('A')]);
+    }, { soak: { busy: () => busy } });
+    expect(out.attempts.find((a) => a.provider === WARP_ATTEMPT)?.detail).toContain('goes back off once nothing is');
+    expect(sw.calls.filter((c) => c !== 'status')).toEqual(['on']);
+    expect(holds.owing).toBe(true);
+    expect(holds.ours).toBe(true);
+    e.ticks.forEach((t) => t());
+    await flush();
+    expect(sw.calls.filter((c) => c !== 'status')).toEqual(['on']);
+    busy = false;
+    e.ticks.forEach((t) => t());
+    await flush();
+    expect(sw.calls.filter((c) => c !== 'status')).toEqual(['on', 'off']);
+    expect(holds.owing).toBe(false);
+    expect(e.ticks).toEqual([]);
+  });
+
+  it('R4.2: a hold while the put-back is owed takes it over: nothing switches until that one lets go', async () => {
+    const sw = fakeWarp(office);
+    const e = every();
+    const holds = new WarpHolds(sw, { every: e.every });
+    await holds.hold();
+    expect(await holds.releaseSoak(false, () => true)).toBe('deferred');
+    expect((await holds.hold())?.warp).toBe('connected');
+    expect(holds.owing).toBe(false);
+    expect(await holds.release(false)).toMatchObject({ warp: 'disconnected' });
+    expect(sw.calls.filter((c) => c !== 'status')).toEqual(['on', 'off']);
+  });
+
+  it('R4.2: never touches a WARP the owner turned on, busy or not', async () => {
+    const sw = fakeWarp({ ...office, warp: 'connected' });
+    const again = vi.fn();
+    const first = failed([noPeers('A')]);
+    expect(await torrentThroughWarp({ switch: sw, auto: true }, new WarpHolds(sw), first, again, { soak: { busy: () => true } })).toBe(first);
+    expect(sw.calls).toEqual(['status']);
   });
 });
 

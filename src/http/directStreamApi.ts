@@ -7,6 +7,7 @@ import { fileResponse } from '../directStream/cache/serve.js';
 import { noPreviews } from '../directStream/previews/types.js';
 import type { PlayLogFeed } from '../directStream/playLog/log.js';
 import type { PageStats } from '../directStream/playLog/types.js';
+import type { ScreenWatch } from '../directStream/screenWatch.js';
 import type { DirectStreamService } from '../directStream/service.js';
 import { isFile } from '../directStream/torrent/subtitles/disk.js';
 import { DirectStreamError, type StreamRef } from '../directStream/types.js';
@@ -91,6 +92,8 @@ export function directStreamErrorResponse(c: Context, err: unknown): Response {
       return c.json({ error: 'torrent_off', message: err.message }, 503);
     case 'soak_off':
       return c.json({ error: 'soak_off', message: err.message }, 503);
+    case 'soak_held':
+      return c.json({ error: 'soak_held', reason: err.reason, message: err.message, attempts: err.attempts }, 409);
     case 'bad_info_hash':
       return c.json({ error: 'bad_info_hash', message: err.message }, 400);
     case 'no_episode':
@@ -101,7 +104,7 @@ export function directStreamErrorResponse(c: Context, err: unknown): Response {
 
 // `movies` is optional here so a caller without the movies store (phase 3's route tests) still fits;
 // the position route answers `direct_stream_off` without it.
-export function directStreamRoutes(deps: Pick<AppDeps, 'directStream'> & Partial<Pick<AppDeps, 'movies' | 'streamLive' | 'titleSubtitles' | 'titleCues' | 'torrents' | 'streamPreviews' | 'playLog'>>): Hono {
+export function directStreamRoutes(deps: Pick<AppDeps, 'directStream'> & Partial<Pick<AppDeps, 'movies' | 'streamLive' | 'titleSubtitles' | 'titleCues' | 'torrents' | 'streamPreviews' | 'playLog' | 'screenWatch'>>): Hono {
   const r = new Hono();
   const service = (): DirectStreamService => {
     const svc = deps.directStream ?? null;
@@ -275,7 +278,7 @@ export function directStreamRoutes(deps: Pick<AppDeps, 'directStream'> & Partial
   });
 
   // Phase 5: the player page's position reports (src/movies/streams.ts).
-  r.route('/', streamPositionRoutes({ movies: deps.movies ?? null, directStream: deps.directStream, live: deps.streamLive ?? null, torrents: deps.torrents ?? null, previews: deps.streamPreviews ?? null, playLog: deps.playLog ?? null }));
+  r.route('/', streamPositionRoutes({ movies: deps.movies ?? null, directStream: deps.directStream, live: deps.streamLive ?? null, torrents: deps.torrents ?? null, previews: deps.streamPreviews ?? null, playLog: deps.playLog ?? null, screen: deps.screenWatch ?? null }));
 
   return r;
 }
@@ -303,7 +306,8 @@ const MAX_STREAM_SECONDS = 1_000_000;
 /**
  * The player page's report: every 5 s while the page is open, on pause and at the end. `paused`
  * says the film is paused; `beat` marks a report sent only to say the paused page is still open;
- * `closed` is the page's last word as it closes; `stats` the page's counters since its load (readPageStats).
+ * `closed` is the page's last word as it closes; `stats` the page's counters since its load (readPageStats);
+ * `buffer_s` the seconds buffered ahead (the screen guard reads it).
  * Unknown keys are dropped.
  */
 const positionBody = z.object({
@@ -314,6 +318,8 @@ const positionBody = z.object({
   beat: z.boolean().optional(),
   closed: z.boolean().optional(),
   stats: z.unknown().optional(),
+  /** Seconds buffered ahead of the position (the page's bufferAheadOf); null when the browser cannot say. */
+  buffer_s: z.number().finite().min(0).max(MAX_STREAM_SECONDS).nullable().optional(),
 });
 
 /** Largest count or time (ms) one page load's counters may carry: 11.5 days, a sanity bound. */
@@ -366,6 +372,11 @@ export interface StreamPositionDeps {
    * screen from. A paused page's beat for the stream on screen only reaches its memory. Null or absent: nothing is logged.
    */
   playLog?: PlayLogFeed | null;
+  /**
+   * The screen guard (src/directStream/screenWatch.ts): every report of a page that is not a soak page is noted (its
+   * counters and buffer); a soak page's report marks its play `shared_line` while the screen was busy since its last one.
+   */
+  screen?: Pick<ScreenWatch, 'note' | 'busy' | 'busySince'> | null;
 }
 
 /**
@@ -398,6 +409,22 @@ export function streamPositionRoutes(deps: StreamPositionDeps, options: { now?: 
   const r = new Hono();
   // The soak sessions whose title's torrent channel was recorded: once per session (a session object lives as long as it).
   const soakChannelled = new WeakSet<object>();
+  const now = options.now ?? (() => new Date());
+  // When each soak session's report last asked the screen guard: shared_line covers the time between two reports.
+  const soakChecked = new Map<string, Date>();
+  const SOAK_CHECKED_MAX = 64;
+  /** A soak session's report: its row is marked `shared_line` when the screen was busy since its last report. */
+  const soakShared = (sessionId: string, over: boolean): void => {
+    const screen = deps.screen ?? null;
+    const playLog = deps.playLog ?? null;
+    if (screen === null || playLog === null) return;
+    const since = soakChecked.get(sessionId);
+    const shared = since === undefined ? screen.busy() : screen.busySince(since);
+    soakChecked.delete(sessionId);
+    if (!over) soakChecked.set(sessionId, now());
+    while (soakChecked.size > SOAK_CHECKED_MAX) soakChecked.delete(soakChecked.keys().next().value as string);
+    if (shared) playLog.shared(sessionId);
+  };
   r.post('/api/stream/sessions/:id/position', sameOriginOnly, async (c) => {
     const service = deps.directStream ?? null;
     const movies = deps.movies;
@@ -420,6 +447,8 @@ export function streamPositionRoutes(deps: StreamPositionDeps, options: { now?: 
     const subtitleRev = session.torrent?.subtitleRev ?? session.outside?.subtitleRev ?? 0;
     const sourceRev = session.sourceRev ?? 0;
     const soak = session.screen === 'soak';
+    // The page's counters, read once for the play log and the screen guard.
+    const pageStats = readPageStats(report.stats);
     // Torrent phase 3: the page is gone or the film is over, so the session lets go of its torrent (a reload takes it again).
     if (over) service.letGo?.(session.id);
     // An episode that is really being watched has its next one fetched to this machine (src/directStream/ahead.ts); the service ignores a soak session.
@@ -436,9 +465,10 @@ export function streamPositionRoutes(deps: StreamPositionDeps, options: { now?: 
       const onScreen = soak ? null : (live?.current()?.session_id ?? null);
       // Another session's page reports while that one is on screen: that play lost the screen.
       if (!over && onScreen !== null && onScreen !== session.id) playLog.replaced(onScreen);
-      playLog.report(session.id, { stats: readPageStats(report.stats), over: report.ended === true ? 'finished' : report.closed === true ? 'closed' : null, quiet });
+      playLog.report(session.id, { stats: pageStats, over: report.ended === true ? 'finished' : report.closed === true ? 'closed' : null, quiet });
     }
     if (soak) {
+      soakShared(session.id, over);
       // The soak screen: the torrent's keep clock runs, and the first report of the film playing records how the title
       // streams (the registry). Never the live state, a movie_plays row, a play event or the seek previews' first place.
       const playing = session.torrent?.infoHash;
@@ -449,6 +479,16 @@ export function streamPositionRoutes(deps: StreamPositionDeps, options: { now?: 
       }
       return c.json({ ok: true, play_id: null, ended: report.ended === true, subtitle_rev: subtitleRev, source_rev: sourceRev, preview_rev: session.previewRev ?? 0 });
     }
+    // The screen guard hears the page on screen: a stall since its last report of the same load, or a thin buffer while
+    // playing, holds new soak plays and makes the soak sessions playing give way (DirectStreamService.yieldToScreen).
+    deps.screen?.note({
+      sessionId: session.id,
+      stats: pageStats === null ? null : { load: pageStats.load, stalls: pageStats.stalls, stalledMs: pageStats.stalledMs },
+      bufferS: report.buffer_s ?? null,
+      paused: report.paused === true,
+      beat: report.beat === true,
+      over,
+    });
     // Seek previews: the session on screen has its sheets made first and its frames looked at again (preview_rev).
     if (!over) deps.previews?.reported(session.id);
     const previewRev = session.previewRev ?? 0;

@@ -110,6 +110,28 @@
     - Step 3 bookkeeping: all six tasks vs only phase 4's -> only P1-NOTES-SK04 (rung 6: the convention phases 1-3 of this swarm recorded)
     - Two R3.2 tests' mid-state assertions timed with one tick -> polled with vi.waitFor, assertion unchanged (rung 3: the plan's Step 9 says vi.waitFor only polls for a state; a failing check is never relaxed)
   - **Bookkeeping**: entry flipped in place (not moved to Completed Tasks) and Quick Stats left untouched, matching phases 1-3 of this set. Phase 4 ticked in the worktree's `.workflows/plan/SOAK_SCREEN_PLAN.md` (TaskID cell, Status `phase 4/6 complete`); the coordinator's index was not edited. No successor to unblock: phase 5 mints its own task.
+- [x] **P1-NOTES-SK05** Phase 5: Screen guard: WARP freeze and line yield
+  - **Difficulty**: HARD
+  - **Type**: Feature
+  - **Context**: Owns `src/directStream/screenWatch.ts` (busy, busy-since, pressure from the on-screen page's `stats` deltas and `buffer_s`), `positionBody.buffer_s` and the page's sending of it, the soak gate (`soak_held`), the yield of a playing soak session (torrent let go, `ended('yielded')`, `continueSession` refused), `throughWarp`'s soak freeze and `WarpHolds`' deferred put-back, the `shared_line` wiring, `soak_held` in `directStreamErrorResponse`, route docs, tests (contract C5). Exit: every criterion shown by tests with an injected clock and a fake WARP switch; an owner's torrent play still switches WARP exactly as before; `npm test` and `npm run test:int` pass.
+  - **Status**: completed
+  - **Plan Set**: `/home/miftah/mcp-notes/.workflows/orchestration/soak-screen/PLAN.md` (phase 5 of 6)
+  - **Satisfies**: R4, R5 — WARP is frozen while a stream is on screen or being started; the soak yields the line and marks shared-line rows · criteria: R4.1, R4.2, R4.3, R5.1, R5.2, R5.3
+  - **Depends on**: P1-NOTES-SK02, P1-NOTES-SK03, P1-NOTES-SK04
+  - **Plan**: `.workflows/plan/P1-NOTES-SK05.md`
+  - **Completed**: 2026-12-15 15:53
+  - **Method**: /implement
+  - **Files**: src/directStream/screenWatch.ts, src/directStream/torrentWarp.ts, src/directStream/types.ts, src/directStream/sessions.ts, src/directStream/service.ts, src/directStream/start.ts, src/deps.ts, src/daemon.ts, src/http/directStreamApi.ts, web/src/stream/session.ts, web/src/stream/positionReports.ts, web/src/stream/positionReports.test.tsx, web/src/stream/controller.test.tsx, scripts/docs/httpRoutes.ts, docs/guide/reference/http-api.md, tests/unit/directStream/screenWatch.test.ts, tests/unit/directStream/screenGuard.test.ts, tests/unit/streaming.warp.test.ts, tests/unit/directStream/positionRoute.test.ts, tests/unit/start/directStreamStart.test.ts, tests/unit/start/streamExtras.test.ts, .workflows/todos.md, .workflows/plan/P1-NOTES-SK05.md, .workflows/plan/SOAK_SCREEN_PLAN.md
+  - **Proof**: verified-after-fix — 7 journeys, evidence /home/miftah/.local/state/notesd-verify/1215-155252-467523/evidence
+  - **Drift**:
+    - tests/unit/start/streamExtras.test.ts is not in the plan's Files table: its `wiring()` fixture builds the start-time DirectStreamWiring, which gained the required `screenWatch` field; added `screenWatch: null` (typecheck failed without it).
+    - service.ts: the plan's `// phase 5` markers in `begin` were written as plain comments; code is the plan's.
+    - The plan's J7 script (in phase-5.md / P1-NOTES-SK05.md) still names owner tmdb_id 550; the working script uses 467905. Phase 6 writes the feature-map entry and soak.sh for this journey and must use 467905 for the owner's play.
+  - **Decided**:
+    - Step 3 bookkeeping: all six tasks vs only phase 5's -> only P1-NOTES-SK05 (rung 6: the convention phases 1-4 of this swarm recorded)
+    - screenGuard.test.ts R5.2: the plan asserted the swarm's `release` synchronously, but hands.letGo releases behind the caller -> the same assertion moved after `await t.settled()`, nothing loosened (rung 6: existing convention in torrent/source/hands.ts)
+    - J7 owner title 550 -> 467905: 550 is unknown to the fake TMDB under --torrent so the owner's stream never came on screen; 467905 is what phase 3's J5 uses; all five pass conditions kept (rung 2: the journey's stated precondition / exit criteria)
+  - **Bookkeeping**: entry flipped in place (not moved to Completed Tasks) and Quick Stats left untouched, matching phases 1-4 of this set. Phase 5 ticked in the worktree's `.workflows/plan/SOAK_SCREEN_PLAN.md` (TaskID cell, Status `phase 5/6 complete`); the coordinator's index was not edited. No successor to unblock: phase 6 mints its own task.
 
 ### [P2] Medium
 
