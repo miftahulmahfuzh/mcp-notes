@@ -63,21 +63,21 @@
     },
     {
       "card": null,
-      "commit": null,
+      "commit": "8565949",
       "depends_on": [
         3
       ],
       "difficulty": "NORMAL",
       "n": 4,
-      "note": null,
+      "note": "serial() is a two-priority queue (soak subtitle borrow low), soak borrow tier skipped while screenBusy; plan's 2 R3.2 tests polled with vi.waitFor instead of one tick (assertion unchanged); proof: verified-after-fix /home/miftah/.local/state/notesd-verify/1215-153843-398793/evidence",
       "package": "src/directStream",
       "plan": ".workflows/plan/soak-screen/phase-4.md",
-      "reported_at": null,
+      "reported_at": "2026-12-15T15:41:22+07:00",
       "satisfies": [
         "R3"
       ],
-      "status": "spawned",
-      "task_id": null,
+      "status": "done",
+      "task_id": "P1-NOTES-SK04",
       "title": "The owner's play goes first"
     },
     {
@@ -98,7 +98,7 @@
         "R4",
         "R5"
       ],
-      "status": "pending",
+      "status": "spawned",
       "task_id": null,
       "title": "Screen guard: WARP freeze and line yield"
     },
@@ -127,6 +127,6 @@
   "plan": "/home/miftah/mcp-notes/.workflows/orchestration/soak-screen/PLAN.md",
   "repo": "/home/miftah/mcp-notes",
   "slug": "soak-screen",
-  "updated": "2026-12-15T15:34:32+07:00",
+  "updated": "2026-12-15T15:41:31+07:00",
   "worktree": "/home/miftah/.worktrees/mcp-notes/soak-screen"
 }
