@@ -3,6 +3,12 @@
   "coordinator": "orch-soak-screen",
   "coordinator_session_id": "90101356-fa52-4e77-a692-000fd7a43ab3",
   "created": "2026-12-15T15:03:06+07:00",
+  "landed": {
+    "at": "2026-12-15T16:02:10+07:00",
+    "base": "main",
+    "commit": "28d1de9caf6686dbab7e2b6a5af0d3407cce2f4a",
+    "machine": "pc"
+  },
   "phases": [
     {
       "card": null,
@@ -104,7 +110,7 @@
     },
     {
       "card": null,
-      "commit": null,
+      "commit": "5347371",
       "depends_on": [
         1,
         3,
@@ -112,21 +118,21 @@
       ],
       "difficulty": "NORMAL",
       "n": 6,
-      "note": null,
+      "note": "soak.py asks screen soak, waits out soak_held, stops on soak_off/old daemon (backup soak.py.bak-20261215; outside the repo, not committed); guide, CLAUDE.md rules, feature map, soak.sh. Decided: http.server import shadowed by the driver's def http -> classes imported by name; feature map names test files literally. proof: verified-first-pass /home/miftah/.local/state/notesd-verify/1215-155656-480167/evidence",
       "package": "docs`, `.claude/skills/verify-notesd`, soak driver",
       "plan": ".workflows/plan/soak-screen/phase-6.md",
-      "reported_at": null,
+      "reported_at": "2026-12-15T16:01:32+07:00",
       "satisfies": [
         "R6"
       ],
-      "status": "spawned",
-      "task_id": null,
+      "status": "done",
+      "task_id": "P1-NOTES-SK06",
       "title": "Driver, guide, rules and the verify map"
     }
   ],
   "plan": "/home/miftah/mcp-notes/.workflows/orchestration/soak-screen/PLAN.md",
   "repo": "/home/miftah/mcp-notes",
   "slug": "soak-screen",
-  "updated": "2026-12-15T15:56:08+07:00",
+  "updated": "2026-12-15T16:02:10+07:00",
   "worktree": "/home/miftah/.worktrees/mcp-notes/soak-screen"
 }
