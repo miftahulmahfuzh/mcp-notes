@@ -17,26 +17,26 @@
       "satisfies": [
         "R1"
       ],
-      "status": "pending",
+      "status": "spawned",
       "task_id": null,
       "title": "The soak Chrome"
     },
     {
       "card": null,
-      "commit": null,
+      "commit": "f3d6189",
       "depends_on": [],
       "difficulty": "NORMAL",
       "n": 2,
-      "note": null,
+      "note": "play log marks soak/shared_line/yielded + health leaves shared-line rows out (migration 0049); decided: carriedOn writes a shared() mark that came before the reattach answered (C2 'written at once' over the plan's code block); only phase 2's task minted (SK02), phases 3-6 mint their own; proof: verified-first-pass /home/miftah/.local/state/notesd-verify/1215-150925-286893/evidence",
       "package": "src/directStream/playLog`, `src/db",
       "plan": ".workflows/plan/soak-screen/phase-2.md",
-      "reported_at": null,
+      "reported_at": "2026-12-15T15:14:31+07:00",
       "satisfies": [
         "R2",
         "R5"
       ],
-      "status": "pending",
-      "task_id": null,
+      "status": "done",
+      "task_id": "P1-NOTES-SK02",
       "title": "Play log marks: soak, shared line, yielded"
     },
     {
@@ -57,7 +57,7 @@
         "R3",
         "R6"
       ],
-      "status": "pending",
+      "status": "spawned",
       "task_id": null,
       "title": "The soak play target, kept off the screen"
     },
@@ -127,6 +127,6 @@
   "plan": "/home/miftah/mcp-notes/.workflows/orchestration/soak-screen/PLAN.md",
   "repo": "/home/miftah/mcp-notes",
   "slug": "soak-screen",
-  "updated": "2026-12-15T15:03:06+07:00",
+  "updated": "2026-12-15T15:14:49+07:00",
   "worktree": "/home/miftah/.worktrees/mcp-notes/soak-screen"
 }
