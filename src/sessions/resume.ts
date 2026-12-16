@@ -48,6 +48,11 @@ export interface ResumeRequest {
   prompt?: string | undefined;
   /** Start a new session carrying the node's handoff (--append-system-prompt-file) instead of resuming it. */
   fresh?: boolean | undefined;
+  /**
+   * Flags added to `claude --resume <sid>` when a new window is opened (the Jira pane's go button passes the
+   * ticket sessions' `--permission-mode`, which `--resume` does not bring back). Never read from a request body.
+   */
+  claudeArgs?: readonly string[] | undefined;
 }
 
 /** What resume needs to know about a node (built from a cc_sessions row by toResumeNode). */
@@ -660,6 +665,7 @@ export async function resumeNode(
       created = await openClaudeWindow(deps, session, place.cwd, windowName(node, false), [
         '--resume',
         node.sessionId,
+        ...(req.claudeArgs ?? []),
         ...promptArgs(prompt),
       ]);
       if (created.paneId !== null) recent.set(node.sessionId, { at: deps.now(), paneId: created.paneId });

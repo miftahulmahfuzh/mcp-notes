@@ -263,6 +263,12 @@ describe('resumeNode', () => {
     expect(second!.slice(-4)).toEqual(['--resume', 'other', '--', '-rf? no, continue']);
   });
 
+  it('not live with claudeArgs: the flags follow --resume <sid>, before the prompt', async () => {
+    const t = fakeTmux();
+    await resumeNode(makeDeps(t.run), node(), { claudeArgs: ['--permission-mode', 'auto'], prompt: 'continue' });
+    expect(t.sub('new-window')[0]!.slice(-5)).toEqual(['--resume', SID, '--permission-mode', 'auto', 'continue']);
+  });
+
   it('live in a reachable pane: focuses it, never opens a window', async () => {
     const t = fakeTmux();
     const out = await resumeNode(makeDeps(t.run, { liveEntry: { pid: 42, tmux: 'stale-name:@0.%7' } }), node(), {});

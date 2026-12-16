@@ -5,6 +5,8 @@ import { JiraWatchRepo } from '../jira/repo.js';
 import { ticketSessions, type TicketSession } from '../jira/sessionsView.js';
 import { createTicketSessions, type TicketSessions } from '../jira/start.js';
 import { readLiveRegistry, type LiveSession } from '../sessions/registry.js';
+import type { SessionResumer } from '../sessions/resume.js';
+import { defaultSessionResumer } from './sessionResume.js';
 import { isLoopbackUrl } from './sameOrigin.js';
 
 export interface JiraApiOptions {
@@ -12,6 +14,8 @@ export interface JiraApiOptions {
   live?: () => Promise<Map<string, LiveSession>>;
   /** Tests pass a fake; default: the real Jira, tmux and notes service. */
   tickets?: TicketSessions;
+  /** createApp passes the one it shares with the wall and the MCP tool; default: defaultSessionResumer(deps), made on first use. */
+  resumer?: SessionResumer;
 }
 
 /** `{ticket}`: a key or its address on the configured Jira. Unknown keys are refused, like every other body here. */
@@ -24,6 +28,9 @@ export const startTicketBodySchema = z.strictObject({ ticket: z.string().min(1).
  *                           the list also links the ticket note of any session whose node has appeared since.
  * POST /api/jira/sessions   `/fix-jira-ticket`: start a ticket's session by hand. Loopback only: it opens a Claude
  *                           Code session on this machine, so a page of another site must not be able to ask for one.
+ * POST /api/jira/sessions/:key/go   the pane's go button: show the ticket's session. A running one is switched to;
+ *                           a closed one is resumed (`claude --resume`, with the ticket sessions' permission mode) in a
+ *                           new tmux window named after the ticket. Never a second copy of a running session. Loopback only.
  */
 export function jiraApiRoutes(deps: AppDeps, options: JiraApiOptions = {}): Hono {
   const r = new Hono();
@@ -41,10 +48,44 @@ export function jiraApiRoutes(deps: AppDeps, options: JiraApiOptions = {}): Hono
     return c.json({ watching: deps.config.jiraWatch?.enabled === true, sessions: await listing() });
   });
 
+  let resumer = options.resumer;
+  const getResumer = (): SessionResumer => {
+    resumer ??= defaultSessionResumer(deps);
+    return resumer;
+  };
+  // Claude Code sends no Origin. A browser does, and only the wall's own (loopback) page may ask.
+  const fromThisMachine = (url: string, origin: string | undefined): boolean => isLoopbackUrl(url) && (origin === undefined || isLoopbackUrl(origin));
+
+  r.post('/api/jira/sessions/:key/go', async (c) => {
+    if (!fromThisMachine(c.req.url, c.req.header('origin'))) {
+      return c.json({ error: 'forbidden', message: 'Going to a ticket session is for this machine only.' }, 403);
+    }
+    const key = c.req.param('key').trim().toUpperCase();
+    const row = (await repo.sessions()).find((s) => s.key === key);
+    if (row === undefined) return c.json({ error: 'unknown_session', message: `No session was opened for ${key}.`, key }, 404);
+    if (row.nodeId === null) {
+      return c.json({ error: 'no_node', message: `The session of ${key} never reported itself, so there is nothing to resume.`, key }, 409);
+    }
+    // `claude --resume` does not bring the permission mode back; a ticket's session keeps the one it was opened with.
+    const mode = deps.config.jiraWatch?.permissionMode;
+    const out = await getResumer().resume(row.nodeId, { claudeArgs: mode ? ['--permission-mode', mode] : [] });
+    if (out.status === 200) return c.json({ key, ...out.body }, 200);
+    const body = out.body;
+    const message =
+      body.error === 'no_tmux'
+        ? 'There is no tmux server to open the session in. Start tmux and press go again.'
+        : body.error === 'live_outside_tmux'
+          ? `The session of ${key} is running outside tmux (pid ${body.pid}); it was not resumed a second time.`
+          : body.error === 'not_on_this_machine'
+            ? `The session of ${key} ran on ${body.host}, not on this machine.`
+            : body.error === 'spawn_failed'
+              ? body.message
+              : `The session of ${key} is no longer known.`;
+    return c.json({ ...body, key, message }, out.status);
+  });
+
   r.post('/api/jira/sessions', async (c) => {
-    // Claude Code sends no Origin. A browser does, and only the wall's own (loopback) page may ask.
-    const origin = c.req.header('origin');
-    if (!isLoopbackUrl(c.req.url) || (origin !== undefined && !isLoopbackUrl(origin))) {
+    if (!fromThisMachine(c.req.url, c.req.header('origin'))) {
       return c.json({ error: 'forbidden', message: 'Starting a ticket session is for this machine only.' }, 403);
     }
     const parsed = startTicketBodySchema.safeParse(await c.req.json().catch(() => null));

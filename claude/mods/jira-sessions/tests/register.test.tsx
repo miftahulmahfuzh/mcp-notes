@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
 
-import { ago, isPaneId, isWebUrl, shorten, startText, wallOf, whereOf } from '../hooks/register'
+import { ago, canGo, goText, isPaneId, isWebUrl, shorten, startText, wallOf, whereOf } from '../hooks/register'
 
 // Made-up tickets only.
 const NOW = Date.now()
@@ -25,7 +25,7 @@ type World = { fetched: string[]; posted: { url: string; body: string }[]; runs:
 type Answer = { ok: boolean; status: number; text: string }
 
 /** `answer` is what a GET of the list gets; `start` what a POST (a /fix-jira-ticket) gets. */
-function worldOf(on: On, answer: Answer | 'down', start: Answer | 'down' = 'down'): World {
+function worldOf(on: On, answer: Answer | 'down', start: Answer | 'down' = 'down', tmux = { exitCode: 0, stderr: '' }): World {
   const world: World = { fetched: [], posted: [], runs: [], toasts: [] }
   on('command.register', (_, e) => ({ value: { command: e.name } }))
   on('ui.open', () => ({ value: { isPlaced: true } }))
@@ -44,7 +44,7 @@ function worldOf(on: On, answer: Answer | 'down', start: Answer | 'down' = 'down
   })
   on('process.run', (_, e) => {
     world.runs.push(e.argv)
-    return { value: { exitCode: 0, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+    return { value: { ...tmux, stdout: '', isStdoutTruncated: false, isStderrTruncated: false } }
   })
   return world
 }
@@ -174,4 +174,54 @@ test('a session started by hand is marked in the pane, and a list without a Jira
   expect(await ui.find({ type: 'Link', text: 'Jira' })).toBeUndefined()
   expect(await ui.find({ type: 'Link', text: 'BUG-2' })).toBeUndefined()
   await ui.unmount()
+})
+
+test('the go helpers', () => {
+  expect(canGo(SESSIONS[0] as never)).toBe(true)
+  // Closed and never reported itself: nothing to switch to and nothing to resume.
+  expect(canGo(SESSIONS[1] as never)).toBe(false)
+  expect(canGo({ ...SESSIONS[1], node_id: 'B1-2C' } as never)).toBe(true)
+  expect(goText('BUG-1', 200, { action: 'resumed', window: 'work:4' })).toBe('Resumed BUG-1 in a new window (work:4)')
+  expect(goText('BUG-1', 200, { action: 'focused', window: 'work:2' })).toBe('Switched to BUG-1 (work:2)')
+  expect(goText('BUG-1', 409, { error: 'no_tmux', message: 'There is no tmux server to open the session in.' })).toBe(
+    'Could not go to BUG-1: There is no tmux server to open the session in.',
+  )
+  expect(goText('BUG-1', 500, {})).toBe('Could not go to BUG-1: the notes daemon answered HTTP 500')
+})
+
+test('go on a closed session asks the daemon to resume it; the summary is cut to one line', async ($, on) => {
+  const sessions = [{ ...SESSIONS[1], node_id: 'B1-2C', summary: `[BE] ${'A very long summary '.repeat(10)}` }]
+  const world = worldOf(
+    on,
+    { ok: true, status: 200, text: JSON.stringify({ watching: true, sessions }) },
+    { ok: true, status: 200, text: JSON.stringify({ key: 'BUG-1', action: 'resumed', window: 'work:4', cwd: '/repo' }) },
+  )
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await $.command.run(RUN)
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  // The summary never takes a second line: it is cut at the pane's edge.
+  expect((await ui.find({ type: 'Text', text: /A very long summary/ }))?.props.wrap).toBe('truncate-end')
+  expect((await ui.find({ type: 'Button', key: 'go:BUG-1' }))?.text).toBe('go')
+  await ui.press({ key: 'go:BUG-1' })
+  await ui.unmount()
+  expect(world.posted).toEqual([{ url: 'http://localhost:7317/api/jira/sessions/BUG-1/go', body: '' }])
+  // A closed session has no pane: tmux is never run from here, the daemon opens the window.
+  expect(world.runs).toEqual([])
+  expect(world.toasts).toEqual(['Resumed BUG-1 in a new window (work:4)'])
+})
+
+test('go on a running session whose pane is gone falls back to the daemon', async ($, on) => {
+  const world = worldOf(
+    on,
+    { ok: true, status: 200, text: JSON.stringify({ watching: true, sessions: [SESSIONS[0]] }) },
+    { ok: false, status: 409, text: JSON.stringify({ error: 'no_tmux', key: 'BUG-2', message: 'There is no tmux server to open the session in. Start tmux and press go again.' }) },
+    { exitCode: 1, stderr: "can't find pane: %42\n" },
+  )
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await $.command.run(RUN)
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  await ui.press({ key: 'go:BUG-2' })
+  await ui.unmount()
+  expect(world.posted.map(p => p.url)).toEqual(['http://localhost:7317/api/jira/sessions/BUG-2/go'])
+  expect(world.toasts).toEqual(['Could not go to BUG-2: There is no tmux server to open the session in. Start tmux and press go again.'])
 })

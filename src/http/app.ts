@@ -154,7 +154,7 @@ export function createApp(deps: AppDeps, options: CreateAppOptions = {}): Hono {
   app.route('/', sessionHookRoutes(deps));
   app.route('/', sessionsApiRoutes(deps, { ...options.sessions, unfinished: options.unfinished }));
   app.route('/', knownIdsRoutes(deps));
-  app.route('/', jiraApiRoutes(deps));
+  app.route('/', jiraApiRoutes(deps, { resumer: sessionResume }));
   app.route('/', debugApiRoutes(deps));
   app.route('/', sessionResumeRoutes(deps, { resumer: sessionResume }));
   app.route('/', adversaryApiRoutes(deps, { seer: options.adversarySeer }));

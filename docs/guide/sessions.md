@@ -425,10 +425,15 @@ by hand, running and closed:
 - Each row has a mark (filled: running, yellow while Claude is working, green while it waits;
   hollow: closed), the ticket's key as a link to its page on Jira, the session's node id as a link
   to its node on this page, how long ago it opened or you last typed ("by hand" when you started
-  it), and the ticket's summary.
-- Under the summary, **Jira** opens the ticket's page in the browser (the same page as the key).
-- A running session has **go to its window**, which switches your tmux client to that session's
-  pane.
+  it), and the ticket's summary, cut to one line at the pane's edge.
+- Under the summary, on one line: **Jira** opens the ticket's page in the browser (the same page
+  as the key), and **go** takes you to the session. A running session's pane is switched to. A
+  closed session is resumed (`claude --resume`, with `JIRA_WATCH_PERMISSION_MODE`) in a new tmux
+  window named after the ticket; the daemon does that (`POST /api/jira/sessions/<KEY>/go`), and
+  never opens a second copy of a session that still runs. A closed session that never reported
+  itself has no **go**.
+
+A row is three lines, so a short screen still shows many tickets.
 
 The pane refreshes every 15 seconds and after each turn. It asks the daemon
 (`GET /api/jira/sessions`), never Jira, so it also works with the watch turned off and lists what

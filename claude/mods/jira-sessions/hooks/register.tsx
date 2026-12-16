@@ -6,8 +6,10 @@
  *
  * The pane keeps nothing: the daemon's `GET /api/jira/sessions` is the list, already sorted (a
  * ticket goes to the top when its session opens, and again each time you type into that session),
- * so every session, in any project, shows the same thing. Read-only towards the daemon. The one
- * thing the pane does on this machine is switch tmux to a running session's pane when asked.
+ * so every session, in any project, shows the same thing. A row is three lines: where the session
+ * is, the ticket's summary cut to one line, and its two actions side by side, `Jira` and `go`.
+ * `go` switches tmux to a running session's pane; for a closed one it asks the daemon
+ * (`POST /api/jira/sessions/<KEY>/go`) to resume the session in a new tmux window.
  */
 import type { EngineInterface, PluginOptions, Register } from 'claude-code'
 
@@ -41,6 +43,27 @@ export type StartAnswer = {
   key?: string
   window?: string
   session?: TicketSession | null
+}
+
+/** What `POST /api/jira/sessions/<KEY>/go` answers, whatever the status. */
+export type GoAnswer = {
+  action?: string
+  window?: string
+  error?: string
+  message?: string
+}
+
+/** A session `go` can reach: running in a tmux pane, or closed with a node the daemon can resume. */
+export function canGo(s: TicketSession): boolean {
+  return (s.state === 'running' && isPaneId(s.pane)) || s.node_id !== null
+}
+
+/** What the go button says once the daemon answered. */
+export function goText(key: string, httpStatus: number, answer: GoAnswer): string {
+  const where = answer.window ? ` (${answer.window})` : ''
+  if (httpStatus === 200 && (answer.action === 'resumed' || answer.action === 'attached')) return `Resumed ${key} in a new window${where}`
+  if (httpStatus === 200) return `Switched to ${key}${where}`
+  return `Could not go to ${key}: ${answer.message ?? `the notes daemon answered HTTP ${httpStatus}`}`
 }
 
 /** Only an http(s) address is ever made a link: a daemon with no Jira address configured sends a bare path. */
@@ -130,6 +153,36 @@ async function refresh($: EngineInterface, wall: string): Promise<void> {
 function countsOf(sessions: readonly TicketSession[]): string {
   const running = sessions.filter(s => s.state === 'running').length
   return `${running} running, ${sessions.length - running} closed`
+}
+
+/** Switches this tmux client to a pane. Null when it did; otherwise why not, in a few words. */
+async function switchTo($: EngineInterface, pane: string): Promise<string | null> {
+  try {
+    const ran = await $.process.run(['tmux', 'switch-client', '-t', pane], { timeoutMs: 5000 })
+    return ran.exitCode === 0 ? null : (ran.stderr || 'tmux failed').trim().split('\n')[0] || 'tmux failed'
+  } catch (err) {
+    return 'tmux did not run'
+  }
+}
+
+/** The go button: a running session's pane is switched to here; anything else is the daemon's to find or resume. */
+async function go($: EngineInterface, wall: string, s: TicketSession): Promise<string> {
+  // The pane the list named may have closed since the last refresh: then the daemon resumes the session.
+  if (s.state === 'running' && isPaneId(s.pane) && (await switchTo($, s.pane)) === null) return `Switched to ${s.key}`
+  let res: { ok: boolean; status: number; text: string }
+  try {
+    res = await $.http.fetch(`${wall}/api/jira/sessions/${encodeURIComponent(s.key)}/go`, { method: 'POST' })
+  } catch (err) {
+    return `Could not go to ${s.key}: the notes daemon did not answer at ${wall}`
+  }
+  let answer: GoAnswer = {}
+  try {
+    answer = JSON.parse(res.text) as GoAnswer
+  } catch (err) {
+    // Not JSON: goText falls back to the HTTP status.
+  }
+  void refresh($, wall)
+  return goText(s.key, res.status, answer)
 }
 
 export const register: Register = (on, options) => {
@@ -251,25 +304,17 @@ export const register: Register = (on, options) => {
                   {s.source === 'manual' ? ' · by hand' : ''}
                 </Text>
               </Text>
-              <Text dimColor={!running}>{shorten(s.summary)}</Text>
-              {isWebUrl(s.url) ? <Link href={s.url} label="Jira" /> : null}
-              {running && isPaneId(s.pane) ? (
-                <Button
-                  key={`go:${s.key}`}
-                  plain
-                  onPress={async () => {
-                    const pane = s.pane as string
-                    try {
-                      const ran = await $.process.run(['tmux', 'switch-client', '-t', pane], { timeoutMs: 5000 })
-                      $.ui.toast(ran.exitCode === 0 ? `Switched to ${s.key}` : `Could not switch to ${s.key}: ${(ran.stderr || 'tmux failed').trim().split('\n')[0]}`)
-                    } catch (err) {
-                      $.ui.toast(`Could not switch to ${s.key}: tmux did not run`)
-                    }
-                  }}
-                >
-                  go to its window
-                </Button>
-              ) : null}
+              <Text dimColor={!running} wrap="truncate-end">
+                {shorten(s.summary)}
+              </Text>
+              <Box flexDirection="row" gap={2}>
+                {isWebUrl(s.url) ? <Link href={s.url} label="Jira" /> : null}
+                {canGo(s) ? (
+                  <Button key={`go:${s.key}`} plain onPress={async () => $.ui.toast(await go($, wall, s))}>
+                    go
+                  </Button>
+                ) : null}
+              </Box>
             </Box>
           )
         })}
