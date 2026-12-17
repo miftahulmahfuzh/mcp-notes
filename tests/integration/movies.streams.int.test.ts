@@ -10,7 +10,7 @@ import { getTitle, history, listStreamTitles, listTitles } from '../../src/movie
 import { MoviesRepo, isFreshStreamSource, streamFreshSince } from '../../src/movies/repo.js'
 import { MovieEvents, type MovieChangeEvent } from '../../src/movies/service.js'
 import { STREAM_LIVE_TTL_MS, StreamLive, type StreamLiveSnapshot } from '../../src/movies/streamLive.js'
-import { MovieStreams, type MovieStreamsSource, type ResolveRecord, type StreamSessionRef } from '../../src/movies/streams.js'
+import { forgetSeriesRefreshes, MovieStreams, NEIGHBOR_REFRESH_MS, type MovieStreamsSource, type ResolveRecord, type StreamSessionRef } from '../../src/movies/streams.js'
 import type { TmdbClient } from '../../src/movies/tmdb.js'
 import type { NewMovieFile } from '../../src/movies/types.js'
 import { movieMeta, tvMeta } from './helpers/movieMeta.js'
@@ -73,6 +73,7 @@ describe('direct streaming in the movies store', () => {
     clock = T0
     tmdbCalls = 0
     sessions.clear()
+    forgetSeriesRefreshes()
   })
 
   function tmdb(): TmdbClient {
@@ -402,6 +403,37 @@ describe('direct streaming in the movies store', () => {
       expect(await streams().neighbors(FIGHT_CLUB)).toBeNull()
       expect(await streams().neighbors({ kind: 'tv', tmdbId: 247718, season: 9, episode: 9 })).toBeNull()
       expect(await streams().neighbors({ kind: 'tv', tmdbId: 999999, season: 1, episode: 1 })).toBeNull()
+    })
+
+    it("re-reads a series from TMDB at its last stored episode, so the end of S01 goes on to S02E01 once TMDB lists it", async () => {
+      // Stored before season 2 was listed: S01E03 is the last episode it knows.
+      await repo.upsertTitle(tvMeta(247718), T0)
+      const S1E3 = { kind: 'tv' as const, tmdbId: 247718, season: 1, episode: 3 }
+      const withSeason2 = tvMeta(247718)
+      withSeason2.episodes = [
+        ...withSeason2.episodes,
+        { season: 2, episode: 1, name: 'Back', airDate: '2026-10-01', runtimeMin: 55, overview: null, stillPath: null },
+        { season: 2, episode: 2, name: 'Again', airDate: '2026-10-08', runtimeMin: 55, overview: null, stillPath: null },
+      ]
+      let reads = 0
+      let answer: () => Promise<typeof withSeason2> = async () => withSeason2
+      const client: TmdbClient = { ...fakeTmdb(), tvDetails: () => { reads += 1; return answer() } }
+      const fresh = () => new MovieStreams({ repo, tmdb: client, events, host: HOST }, { now: () => clock, log: () => undefined })
+      expect(await fresh().neighbors(S1E3)).toEqual({ prev: { season: 1, episode: 2 }, next: { season: 2, episode: 1 } })
+      expect(reads).toBe(1)
+      // An episode in the middle is answered from the stored list, with no TMDB read.
+      expect(await fresh().neighbors({ ...S1E3, season: 2, episode: 1 })).toEqual({ prev: { season: 1, episode: 3 }, next: { season: 2, episode: 2 } })
+      expect(reads).toBe(1)
+      // The new last episode: TMDB was read for this series within the last 12 hours, so not again; no next.
+      expect(await fresh().neighbors({ ...S1E3, season: 2, episode: 2 })).toEqual({ prev: { season: 2, episode: 1 }, next: null })
+      expect(reads).toBe(1)
+      // Later, TMDB is read again; when it fails, the stored list stands and nothing throws.
+      clock = new Date(T0.getTime() + NEIGHBOR_REFRESH_MS + 60_000)
+      answer = async () => Promise.reject(new Error('tmdb down'))
+      expect(await fresh().neighbors({ ...S1E3, season: 2, episode: 2 })).toEqual({ prev: { season: 2, episode: 1 }, next: null })
+      expect(reads).toBe(2)
+      // No TMDB credential: the stored list alone.
+      expect(await new MovieStreams({ repo, tmdb: null, events, host: HOST }, { now: () => clock, log: () => undefined }).neighbors({ ...S1E3, season: 2, episode: 2 })).toEqual({ prev: { season: 2, episode: 1 }, next: null })
     })
 
     it('looks only a Japanese title up as an anime, by the air date of the episode, and stores the title to read it', async () => {

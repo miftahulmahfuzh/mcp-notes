@@ -1238,6 +1238,14 @@ separate small bundle (`web/stream.html`, `web/src/stream/`), not part of the wa
   found the page plays the new session from where that episode was left, without leaving full
   screen, and its address changes to the new session; the play of the episode it left is closed.
   When none is found nothing changes, and a line beside the title says why.
+- **Autoplay of the next episode.** An episode played to its end goes straight on to the next one:
+  the page sends its `ended` report, then does what the next button does, so it stays full screen
+  and the end of a season goes on to the next season's first episode (S01's last to S02E01). Not on
+  a soak page, not for a film, and not after the last aired episode. A series stored before a newer
+  season was listed would end at its last stored episode, since a stored title is otherwise never
+  re-read: when the episode playing is the last one stored, the daemon reads the series from TMDB
+  again (at most once every 12 hours per title, `NEIGHBOR_REFRESH_MS` in `src/movies/streams.ts`) and
+  answers from the new list; TMDB down or no credential leaves the stored list as it is.
 - **Report.** When the page stops with an error, a bug icon sits under the message. A click asks
   the daemon (`POST /api/stream/sessions/<id>/report`) to write the session's evidence snapshot at
   once (sessions live in memory and tokens expire), then to open a new window in the most recently

@@ -170,7 +170,7 @@ export class StreamController {
     this.video.addEventListener('playing', this.onMoving);
     this.video.addEventListener('pause', this.onPause);
     this.video.addEventListener('play', this.reports.played);
-    this.video.addEventListener('ended', this.reports.ended);
+    this.video.addEventListener('ended', this.onEnded);
     this.video.ownerDocument.defaultView?.addEventListener('pagehide', this.reports.closed);
     this.reports.start();
     let session: StreamSession;
@@ -332,7 +332,7 @@ export class StreamController {
     this.torrent.stop();
     this.video.removeEventListener('pause', this.onPause);
     this.video.removeEventListener('play', this.reports.played);
-    this.video.removeEventListener('ended', this.reports.ended);
+    this.video.removeEventListener('ended', this.onEnded);
     this.video.ownerDocument.defaultView?.removeEventListener('pagehide', this.reports.closed);
     this.engine?.destroy();
     this.engine = null;
@@ -645,6 +645,19 @@ export class StreamController {
   private readonly onMoving = (): void => {
     this.stalls.moving();
     this.torrent.markFetching(false);
+  };
+
+  /**
+   * The episode played to its end: the `ended` report, then straight on to the next episode (the next button's own
+   * switch, so it stays full screen and S01's last episode goes on to S02E01: the daemon's neighbours run across
+   * seasons). Not on a soak page (the daemon never moves a soak session to another episode), not for a film or the
+   * series' last aired episode (no next), and not while a switch is already under way.
+   */
+  private readonly onEnded = (): void => {
+    this.reports.ended();
+    if (this.deps.screen === 'soak' || !this.onFilm() || this.state.nextEpisode === null || this.state.switching !== null) return;
+    this.note('ended: on to the next episode');
+    void this.goToEpisode('next');
   };
 
   private readonly onPause = (): void => {

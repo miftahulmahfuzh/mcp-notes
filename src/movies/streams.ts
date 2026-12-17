@@ -17,6 +17,16 @@ export const IMDB_ID_TRIES = 2;
 export const IMDB_ID_RETRY_MS = 250;
 
 /** What MovieStreams needs of the movies service (AppDeps.movies fits). */
+/** How often a series whose last stored episode is playing is re-read from TMDB for its next episode (MovieStreams.neighbors). */
+export const NEIGHBOR_REFRESH_MS = 12 * 60 * 60 * 1000;
+/** When each series was last re-read for that, by title id: on this daemon, for all its MovieStreams. */
+const seriesRefreshedAt = new Map<string, number>();
+
+/** Tests only: forget when series were re-read, so each test starts with none. */
+export function forgetSeriesRefreshes(): void {
+  seriesRefreshedAt.clear();
+}
+
 export type MovieStreamsSource = Pick<MoviesService, 'repo' | 'tmdb' | 'events' | 'host'>;
 
 /** One resolve's answer as phase 3 parsed it from `direct/cli.mjs resolve` (its JSON shape). */
@@ -323,18 +333,62 @@ export class MovieStreams {
   async neighbors(target: StreamTarget): Promise<EpisodeNeighbors | null> {
     try {
       if (target.kind !== 'tv') return null;
-      const meta = await this.movies.repo.loadTitleMetadata(titleId(target.kind, target.tmdbId));
-      if (meta === null) return null;
-      const list = meta.episodes.filter((e) => e.season >= 1).sort((a, b) => a.season - b.season || a.episode - b.episode);
-      const at = list.findIndex((e) => e.season === target.season && e.episode === target.episode);
-      if (at === -1) return null;
-      const number = (e: { season: number; episode: number } | undefined) => (e === undefined ? null : { season: e.season, episode: e.episode });
-      const after = list[at + 1];
-      const today = this.now().toISOString().slice(0, 10);
-      return { prev: number(list[at - 1]), next: after !== undefined && after.airDate !== null && after.airDate > today ? null : number(after) };
+      const id = titleId(target.kind, target.tmdbId);
+      const read = async (): Promise<EpisodeNeighbors | 'unknown' | 'last'> => {
+        const meta = await this.movies.repo.loadTitleMetadata(id);
+        if (meta === null) return 'unknown';
+        const list = meta.episodes.filter((e) => e.season >= 1).sort((a, b) => a.season - b.season || a.episode - b.episode);
+        const at = list.findIndex((e) => e.season === target.season && e.episode === target.episode);
+        // Not in the stored list, or its last episode: a series stored before a newer season (or episode) was listed.
+        if (at === -1 || at === list.length - 1) return 'last';
+        const number = (e: { season: number; episode: number } | undefined) => (e === undefined ? null : { season: e.season, episode: e.episode });
+        const after = list[at + 1];
+        const today = this.now().toISOString().slice(0, 10);
+        return { prev: number(list[at - 1]), next: after !== undefined && after.airDate !== null && after.airDate > today ? null : number(after) };
+      };
+      let found = await read();
+      if (found === 'unknown') return null;
+      // A title stored once is otherwise never re-read: at its last stored episode the series is read from TMDB again
+      // (at most once per NEIGHBOR_REFRESH_MS per title), so the end of S01 goes on to S02E01 once TMDB lists it.
+      if (found === 'last' && (await this.refreshSeries(id, target.tmdbId))) found = await read();
+      if (found === 'unknown') return null;
+      if (found === 'last') return this.lastNeighbors(id, target);
+      return found;
     } catch (err) {
       this.log(`[notesd] direct stream: could not read the neighbours of ${describeTarget(target)}: ${messageOf(err)}`);
       return null;
+    }
+  }
+
+  /** The neighbours of the stored list's last episode (or of one not in it): its previous one, and no next. */
+  private async lastNeighbors(id: string, target: StreamTarget): Promise<EpisodeNeighbors | null> {
+    const meta = await this.movies.repo.loadTitleMetadata(id);
+    if (meta === null) return null;
+    const list = meta.episodes.filter((e) => e.season >= 1).sort((a, b) => a.season - b.season || a.episode - b.episode);
+    const at = list.findIndex((e) => e.season === target.season && e.episode === target.episode);
+    if (at === -1) return null;
+    const before = list[at - 1];
+    return { prev: before === undefined ? null : { season: before.season, episode: before.episode }, next: null };
+  }
+
+  /**
+   * Re-reads a stored series from TMDB and stores it (MoviesRepo.upsertTitle keeps the owner's marks), at most once
+   * per NEIGHBOR_REFRESH_MS per title on this daemon. True when it was refreshed now. Never throws: TMDB down or no
+   * credential is one log line (or none) and the stored list stands.
+   */
+  private async refreshSeries(id: string, tmdbId: number): Promise<boolean> {
+    const tmdb = this.movies.tmdb;
+    if (tmdb === null) return false;
+    const now = this.now().getTime();
+    const last = seriesRefreshedAt.get(id);
+    if (last !== undefined && now - last < NEIGHBOR_REFRESH_MS) return false;
+    seriesRefreshedAt.set(id, now);
+    try {
+      await this.movies.repo.upsertTitle(await tmdb.tvDetails(tmdbId), this.now());
+      return true;
+    } catch (err) {
+      this.log(`[notesd] direct stream: could not re-read ${id} from TMDB for its next episode: ${messageOf(err)}`);
+      return false;
     }
   }
 

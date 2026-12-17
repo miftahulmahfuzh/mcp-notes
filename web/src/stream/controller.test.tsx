@@ -602,6 +602,67 @@ describe('StreamController: the previous and next episode', () => {
     expect(t.calls.filter((c) => c.url === `${S2}/episode`)).toHaveLength(0);
   });
 
+  describe('autoplay: an episode played to its end goes on to the next one', () => {
+    const S1E12 = { kind: 'tv', season: 1, episode: 12, title: 'Show S01E12', prev_episode: { season: 1, episode: 11 }, next_episode: { season: 2, episode: 1 } };
+    const S2E1 = { session_id: 'S2', kind: 'tv', season: 2, episode: 1, title: 'Show S02E01', manifest_url: `${S2}/p?u=s2e1`, prev_episode: { season: 1, episode: 12 }, next_episode: { season: 2, episode: 2 }, resume_s: 0 };
+
+    function atTheEnd(first: Record<string, unknown>, screen: 'soak' | null) {
+      const onSession = vi.fn();
+      const { made, createEngine } = fakeEngines();
+      const { fetchImpl, calls } = routeFetch({
+        [`GET ${S1}`]: () => jsonResponse(streamSessionJson(first)),
+        [`POST ${S1}/episode`]: () => jsonResponse(streamSessionJson(S2E1)),
+        [`GET ${S2}`]: () => jsonResponse(streamSessionJson(S2E1)),
+      });
+      const { video, media, fire } = fakeVideo();
+      const controller = new StreamController('S1', video, { fetch: fetchImpl, createEngine, textUrl: () => 'blob:x', revokeTextUrl: () => {}, onSession, ...(screen === null ? {} : { screen }) });
+      controllers.push(controller);
+      return { controller, made, calls, media, fire, onSession };
+    }
+
+    async function playToTheEnd(t: ReturnType<typeof atTheEnd>) {
+      void t.controller.start();
+      await vi.waitFor(() => expect(t.made).toHaveLength(1));
+      t.made[0].req.handlers.onReady({ qualities: [], subtitles: [] });
+      t.media.paused = false;
+      t.fire('play');
+      Object.assign(t.media, { currentTime: 600, ended: true });
+      t.fire('ended');
+    }
+
+    it("the season's last episode goes on to the next season's first, after its ended report", async () => {
+      const t = atTheEnd(S1E12, null);
+      await playToTheEnd(t);
+      await vi.waitFor(() => expect(t.made).toHaveLength(2));
+      expect(t.calls.find((c) => c.url === `${S1}/episode`)).toMatchObject({ method: 'POST', body: { to: 'next' } });
+      // The old session heard it ended, before the switch, and no closing report followed.
+      const reports = t.calls.filter((c) => c.url === `${S1}/position`).map((c) => c.body);
+      expect(reports.at(-1)).toMatchObject({ position_s: 600, ended: true });
+      expect(reports.some((r) => (r as { closed?: boolean }).closed === true)).toBe(false);
+      expect(t.calls.findIndex((c) => c.url === `${S1}/position` && (c.body as { ended?: boolean }).ended === true)).toBeLessThan(t.calls.findIndex((c) => c.url === `${S1}/episode`));
+      expect(t.onSession).toHaveBeenCalledWith('S2');
+      expect(t.made[1].req).toMatchObject({ src: `${S2}/p?u=s2e1`, startAt: 0 });
+      t.made[1].req.handlers.onReady({ qualities: [], subtitles: [] });
+      expect(t.controller.getState()).toMatchObject({ stage: 'ready', title: 'Show S02E01', switching: null, prevEpisode: { season: 1, episode: 12 }, nextEpisode: { season: 2, episode: 2 } });
+    });
+
+    it('the last aired episode (no next) stays where it is', async () => {
+      const t = atTheEnd({ ...S1E12, next_episode: null }, null);
+      await playToTheEnd(t);
+      await vi.waitFor(() => expect(t.calls.filter((c) => c.url === `${S1}/position` && (c.body as { ended?: boolean }).ended === true)).toHaveLength(1));
+      expect(t.calls.filter((c) => c.url === `${S1}/episode`)).toHaveLength(0);
+      expect(t.made).toHaveLength(1);
+    });
+
+    it('a soak page never moves on to another episode', async () => {
+      const t = atTheEnd(S1E12, 'soak');
+      await playToTheEnd(t);
+      await vi.waitFor(() => expect(t.calls.filter((c) => c.url === `${S1}/position` && (c.body as { ended?: boolean }).ended === true)).toHaveLength(1));
+      expect(t.calls.filter((c) => c.url === `${S1}/episode`)).toHaveLength(0);
+      expect(t.made).toHaveLength(1);
+    });
+  });
+
   it('changes nothing when the other episode cannot be streamed, and says why', async () => {
     const t = playing({ [`POST ${S1}/episode`]: () => jsonResponse({ error: 'no_source', attempts: [] }, 502) });
     void t.controller.start();
