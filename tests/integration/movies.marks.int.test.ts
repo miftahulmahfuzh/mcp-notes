@@ -133,6 +133,8 @@ describe('not interested: the title leaves the grid and its place goes to anothe
     await movies.recordChannel({ titleId: 'tv-9', host: HERE, channel: 'torrent', infoHash: 'a'.repeat(40), season: 1, episode: 1, at: ago(0) });
     const listed = await listStreamTitles(db, {}, CTX, ago(7));
     expect(listed.map((t) => [t.id, t.interested_only ?? false])).toEqual([['tv-9', false]]);
+    // A soak play leaves no play row: the channel's time is what the Stream grid orders it by.
+    expect(listed[0]).toMatchObject({ last_played_at: null, streamed_at: ago(0).toISOString() });
     // Another machine's torrent play lists nothing here.
     await movies.recordChannel({ titleId: 'movie-3', host: 'marks-host-b', channel: 'torrent', infoHash: 'b'.repeat(40), season: 0, episode: 0, at: ago(0) });
     expect((await listStreamTitles(db, {}, CTX, ago(7))).map((t) => t.id)).toEqual(['tv-9']);

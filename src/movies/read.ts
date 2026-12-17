@@ -163,6 +163,13 @@ export interface TitleListItem {
    * here, and it was not last played from a torrent or a site), so it shows under that filter only.
    */
   interested_only?: boolean;
+  /**
+   * GET /api/movies/stream only: when the title last played on this host through any stream channel (a cloud provider,
+   * a torrent, a site), from `movie_title_channels.played_at`; null when no channel is recorded. A soak-screen play
+   * writes no `movie_plays` row, so this is the only time it leaves: the Stream grid orders by the later of this and
+   * `last_played_at`, which puts a title the soak just proved at the top.
+   */
+  streamed_at?: string | null;
   rating: number | null;
   progress: TitleProgress;
   last_played_at: string | null;
@@ -858,7 +865,12 @@ export async function listStreamTitles(db: Db, filter: TitleFilter, ctx: ReadCon
   const onChannel = sql`exists (select 1 from movie_title_channels c where c.title_id = movie_titles.id and c.host = ${ctx.host} and c.channel in ('site', 'torrent'))`;
   const listed = sql`(${freshStreamSourceSql(ctx.host, freshSince)} or ${kept} or ${onChannel})`;
   // The watch list: a title marked "interested" is listed whether or not anything verified it streams here.
-  const items = await selectTitles(db, filter, ctx, sql`(${listed} or movie_titles.interested_at is not null)`);
+  const listedItems = await selectTitles(db, filter, ctx, sql`(${listed} or movie_titles.interested_at is not null)`);
+  const channels = await db.execute<{ title_id: string; played_at: Date | string | null }>(
+    sql`select title_id, played_at from movie_title_channels where host = ${ctx.host} and played_at is not null`,
+  );
+  const streamedAt = new Map(channels.rows.map((r) => [r.title_id, r.played_at === null ? null : new Date(r.played_at).toISOString()]));
+  const items = listedItems.map((i) => ({ ...i, streamed_at: streamedAt.get(i.id) ?? null }));
   if (!items.some((i) => i.interested)) return items;
   const only = await db.execute<{ id: string }>(sql`select movie_titles.id from movie_titles where movie_titles.interested_at is not null and not ${listed}`);
   const onlyIds = new Set(only.rows.map((r) => r.id));

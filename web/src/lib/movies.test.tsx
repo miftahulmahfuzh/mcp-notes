@@ -126,6 +126,17 @@ describe('grid order and filter', () => {
     expect(sortTitles(list, 'stream').map((t) => t.id)).toEqual(['just-finished', 'old-in-progress', 'probed-newer', 'probed-older']);
   });
 
+  it('on the Stream side puts a title the soak just streamed (a channel time, no play row) above older plays', () => {
+    const at = (id: string, last: string | null, streamed: string | null, created: string) => ({ ...TITLES[0]!, id, last_played_at: last, streamed_at: streamed, created_at: created });
+    const list = [
+      at('played-yesterday', '2026-12-15T10:00:00.000Z', '2026-12-15T10:00:00.000Z', '2026-11-01T00:00:00.000Z'),
+      at('soaked-now', null, '2026-12-16T06:08:48.755Z', '2026-12-16T06:08:40.000Z'),
+      at('soaked-earlier', null, '2026-12-16T04:03:36.035Z', '2026-12-16T04:03:30.000Z'),
+      at('never-streamed', null, null, '2026-12-16T09:00:00.000Z'),
+    ];
+    expect(sortTitles(list, 'stream').map((t) => t.id)).toEqual(['soaked-now', 'soaked-earlier', 'played-yesterday', 'never-streamed']);
+  });
+
   it('on the Stream side shows a not-interested title only under that filter, and the library ignores the mark', () => {
     const list = [{ ...TITLES[0]!, id: 'kept', not_interested: false }, { ...TITLES[0]!, id: 'dropped', not_interested: true }];
     const shown = (f: MoviesFilter, side: 'stream' | 'library') => list.filter((t) => matchesFilter(t, f, side)).map((t) => t.id);

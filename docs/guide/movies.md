@@ -579,7 +579,10 @@ to verify, and stays for as long as the site is how it plays). Nothing else is s
 every poster plays. A title with no file is not dimmed on this side, and there is
 no `gone` pill. A title last played here from a torrent is listed too, for as long as a torrent is
 how it plays: a torrent play verifies no provider's source. The title played last is first, at the top left, whatever its state; a title that
-was verified but never played comes after, newest first. The header says how many titles are
+was verified but never played comes after, newest first. "Played" counts a play through any stream channel here, a
+torrent soak's play on the soak screen included: such a play writes no play row, so the list orders by the later of a
+title's newest play and the time its channel was last recorded (`streamed_at`), and a title the soak just proved is at
+the top. The header says how many titles are
 verified and over how many days.
 
 ![The Stream side: the titles verified to stream on this machine, with the same filters as the library](img/movies/stream.png)

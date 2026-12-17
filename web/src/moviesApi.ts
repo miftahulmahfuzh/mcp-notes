@@ -47,6 +47,8 @@ export interface TitleListItem {
   interested: boolean;
   /** The Stream list only: listed for its "interested" mark alone (no verified source), so it shows under that filter only. */
   interested_only?: boolean;
+  /** The Stream list only: when the title last played here through a stream channel (a soak play included, which has no play row); null or absent: none. */
+  streamed_at?: string | null;
   rating: number | null;
   progress: TitleProgress;
   /** Newest play start over all its files, any host. */

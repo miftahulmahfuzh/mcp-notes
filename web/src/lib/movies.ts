@@ -280,9 +280,16 @@ function rank(t: TitleListItem, side: MoviesSide): number {
  */
 export function sortTitles(titles: TitleListItem[], side: MoviesSide = 'library'): TitleListItem[] {
   if (side === 'stream') {
+    // The later of a play row and the last stream through a channel: a soak-screen play writes only the channel, so a
+    // title the soak just proved goes to the top instead of after every title that was ever played.
+    const lastStreamed = (t: TitleListItem): string => {
+      const a = t.last_played_at ?? '';
+      const b = t.streamed_at ?? '';
+      return a > b ? a : b;
+    };
     return [...titles].sort(
       (a, b) =>
-        (b.last_played_at ?? '').localeCompare(a.last_played_at ?? '') ||
+        lastStreamed(b).localeCompare(lastStreamed(a)) ||
         b.created_at.localeCompare(a.created_at) ||
         a.title.localeCompare(b.title),
     );
