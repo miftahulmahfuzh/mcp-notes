@@ -3010,6 +3010,12 @@ kept from an earlier play is read without them, and a converted `.ass` file is k
 The conversion also leaves in every brace block that does not start with a backslash, and in ASS
 nothing between braces is shown: a translator's note, and a release's honorifics switch
 (`{*}Mr. Ijichi{*Ijichi-san}, question.`). Those blocks are taken out of the text the same way.
+A typeset sign is also animated one letter at a time, each letter an event with its own position,
+and the conversion drops every position, so the player stacked hundreds of letters into one
+column (Jujutsu Kaisen S01E14 at 3:35). A cue of at most one visible character (invisible marks
+such as U+200E not counted) is such a letter and is never shown, in a cue feed and a converted `.ass` file (`isTypesetLetter`,
+`src/directStream/torrent/subtitles/assDrawing.ts`) and in a feed kept from an earlier play. Measured over
+this machine's 105 stored feeds on 2026-12-17: no line of dialogue was one character.
 Picture tracks (PGS, VobSub, DVB) are never turned into text:
 the daemon log says `no English text subtitle track in <hash> (...)`, and the next tier, the
 subtitle service, is asked.

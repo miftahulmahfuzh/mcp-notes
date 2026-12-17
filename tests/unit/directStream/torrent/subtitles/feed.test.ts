@@ -54,6 +54,15 @@ describe('a cue feed', () => {
     expect(cleanCue({ start_s: 2, end_s: 2, text: 'zero' })).toBeNull();
     expect(cleanCue({ start_s: 1, end_s: 2, text: '  ' })).toBeNull();
     expect(cleanCue({ start_s: Number.NaN, end_s: 2, text: 'x' })).toBeNull();
+    // A typeset sign's letters (one ASS event per letter, positions lost in the conversion) are never shown: they stacked
+    // into one column on screen. An invisible mark alone is nothing either. Two characters and more are text.
+    expect(cleanCue({ start_s: 215.61, end_s: 225.1, text: '<b>n</b>' })).toBeNull();
+    expect(cleanCue({ start_s: 215.83, end_s: 225.37, text: 'T' })).toBeNull();
+    expect(cleanCue({ start_s: 1, end_s: 2, text: '\u200e' })).toBeNull();
+    expect(cleanCue({ start_s: 1, end_s: 2, text: '\u200eI\u200e' })).toBeNull();
+    expect(cleanCue({ start_s: 1, end_s: 2, text: 'Oh' })).toEqual({ start_s: 1, end_s: 2, text: 'Oh' });
+    expect(cleanCue({ start_s: 1, end_s: 2, text: '<i>No!</i>' })).toEqual({ start_s: 1, end_s: 2, text: '<i>No!</i>' });
+    expect(cleanCue({ start_s: 1, end_s: 2, text: '呪術' })).toEqual({ start_s: 1, end_s: 2, text: '呪術' });
   });
 
   it('is on disk in the torrent folder, and a new CueFeeds reads it back for a replay', async () => {
@@ -68,8 +77,8 @@ describe('a cue feed', () => {
 
   it('reads a file cut off mid-line as an incomplete feed, and start() empties it', async () => {
     await mkdir(path.join(dir, HASH, CUES_DIR), { recursive: true });
-    await writeFile(path.join(dir, HASH, CUES_DIR, 'embedded-2.jsonl'), '{"start_s":1,"end_s":3,"text":"a"}\n{"start_s":4,"end_s');
-    expect(parseFeedFile('{"start_s":1,"end_s":3,"text":"a"}\n{"start_s":4,"end_s')).toEqual({ cues: [{ start_s: 1, end_s: 3, text: 'a' }], complete: false });
+    await writeFile(path.join(dir, HASH, CUES_DIR, 'embedded-2.jsonl'), '{"start_s":1,"end_s":3,"text":"Hi"}\n{"start_s":4,"end_s');
+    expect(parseFeedFile('{"start_s":1,"end_s":3,"text":"Hi"}\n{"start_s":4,"end_s')).toEqual({ cues: [{ start_s: 1, end_s: 3, text: 'Hi' }], complete: false });
     const torn = await feeds.get(HASH, 'embedded-2');
     expect(torn?.isComplete).toBe(false);
     const fresh = await feeds.start(HASH, 'embedded-2');

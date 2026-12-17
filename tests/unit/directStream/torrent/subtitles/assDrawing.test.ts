@@ -43,5 +43,7 @@ describe('an ASS drawing', () => {
     expect(cleanCue({ start_s: 21.33, end_s: 22.71, text: '<b>{*}Mr. Ijichi{*Ijichi-san}, question.</b>' })).toEqual({ start_s: 21.33, end_s: 22.71, text: '<b>Mr. Ijichi, question.</b>' });
     expect(cleanCue({ start_s: 1, end_s: 2, text: '<b>{not very readable}</b>' })).toBeNull();
     expect(cleanAssVtt('WEBVTT\n\n00:01.000 --> 00:02.000\n{*}Mr. Ijichi{*Ijichi-san}, question.\n\n00:03.000 --> 00:04.000\n{Oof}\n')).toBe('WEBVTT\n\n00:01.000 --> 00:02.000\nMr. Ijichi, question.');
+    // A typeset sign's letters, one event each with its position lost, are left out of a converted file too.
+    expect(cleanAssVtt('WEBVTT\n\n03:35.610 --> 03:45.100\n<b>n</b>\n\n03:35.620 --> 03:45.180\n<b>o</b>\n\n03:46.000 --> 03:47.000\nOh.\n')).toBe('WEBVTT\n\n03:46.000 --> 03:47.000\nOh.');
   });
 });

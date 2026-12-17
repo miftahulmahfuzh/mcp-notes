@@ -43,6 +43,21 @@ export function stripAssComments(text: string): string {
 /** True when nothing of a cue's text is left to show once its tags (`<b>`) are taken out. */
 const isBlank = (text: string): boolean => text.replace(/<[^>]*>/g, '').trim() === '';
 
+/** Marks that take no room on screen: the bidirectional marks (U+200E, U+200F, U+061C, U+202A to U+202E, U+2066 to U+2069), zero-width characters and the byte-order mark. */
+const INVISIBLE = /[\u200b-\u200f\u061c\u202a-\u202e\u2060-\u2069\ufeff]/g;
+
+/**
+ * True when a cue shows at most one character: nothing, or a typeset sign's letter. A fansub release animates an
+ * on-screen sign one letter at a time, each letter an ASS event with its own position (`{\pos(..)}` and motion); ffmpeg's
+ * conversion to WebVTT keeps the letters and drops every position, so the player stacked a burst of hundreds of them
+ * into one column (Jujutsu Kaisen S01E14 at 3:35, 2026-12-17). MEASURED the same day over this machine's 105 stored
+ * feeds (22,997 cues): all 1,241 one-character cues were such letters, in bursts, apart from 11 lone U+200E marks; no
+ * line of dialogue was one character, and no cue was two.
+ */
+export function isTypesetLetter(text: string): boolean {
+  return [...text.replace(/<[^>]*>/g, '').replace(INVISIBLE, '').trim()].length <= 1;
+}
+
 /**
  * A WebVTT text converted from ASS, as it is kept: no drawing cue, no brace block in a cue's text, and no cue that
  * was only a brace block. The header and every other block stay as they are.
@@ -57,7 +72,7 @@ export function cleanAssVtt(vtt: string): string {
       continue;
     }
     const text = stripAssComments(lines.slice(at + 1).join('\n'));
-    if (isBlank(text) || isAssDrawing(text)) continue;
+    if (isBlank(text) || isTypesetLetter(text) || isAssDrawing(text)) continue;
     blocks.push([...lines.slice(0, at + 1), text].join('\n'));
   }
   return blocks.join('\n\n');
