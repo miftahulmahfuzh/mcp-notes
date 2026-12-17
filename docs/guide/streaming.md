@@ -3076,6 +3076,11 @@ fails never fails the play.
 - **Only through the streaming Chrome**, in a tab out of sight. `claude/streaming/torrent/tab.ps1`
   opens the site's tab in the background, or starts that Chrome minimized on the site, so nothing
   comes to the front and a film on screen stays where it is. No other client talks to these sites.
+  `claude/streaming/cdp.ps1`, which then reads the tab, opens a missing or stuck tab (one left on
+  Chrome's error page or a Cloudflare check for 10 s is closed and opened again) the same way, in the
+  background (`New-BackgroundTab`): only a call with `-Show`, a site's film about to play, opens its
+  tab in front. Before 2026-12-17 that reopen used Chrome's `/json/new`, which opens the tab in front
+  and took a film off the screen while a soak or a play searched ext.to.
 - **1337x** is asked with the title's words. Its search lists a row when any one word matches, so
   small words such as "the" are left out. It searches Movies or TV and reads the first two result
   pages. A row counts only when its release name is the title, by the same exact-title rule as the

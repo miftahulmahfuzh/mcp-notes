@@ -189,11 +189,54 @@ function New-SoakTab($bounds) {
   return @{ id = $reply.result.targetId }
 }
 
-# Opens a tab on the site and answers it ({ id }). The streaming Chrome: Chrome's own /json/new, as
-# always. The soak Chrome: a background window of its own (New-SoakTab).
+# A tab of the streaming Chrome opened out of sight (Target.createTarget background:true, in the window it
+# already has): no window is raised, restored or activated, so the owner's film playing full screen in this
+# Chrome stays in front. A torrent index (ext.to) or a site searched while the owner watches, or a soak play's
+# search, opens its tab this way, and so does the reopen of a tab stuck on an error or Cloudflare page.
+function New-BackgroundTab {
+  $failed = {
+    param([string]$detail)
+    [Console]::Out.WriteLine((@{ cdp_error = 'cdp_failed'; detail = "could not open a background tab: $detail" } | ConvertTo-Json -Compress))
+    exit 3
+  }
+  $reply = $null
+  $source = New-Object System.Threading.CancellationTokenSource
+  $source.CancelAfter(15000)
+  $browserSocket = New-Object System.Net.WebSockets.ClientWebSocket
+  try {
+    $version = Invoke-RestMethod -Uri "http://127.0.0.1:$Port/json/version" -TimeoutSec 5
+    $browserSocket.ConnectAsync([Uri]$version.webSocketDebuggerUrl, $source.Token).Wait()
+    $call = @{ id = 1; method = 'Target.createTarget'; params = @{ url = $Origin; background = $true } } | ConvertTo-Json -Depth 4 -Compress
+    $out = [Text.Encoding]::UTF8.GetBytes($call)
+    $browserSocket.SendAsync((New-Object System.ArraySegment[byte] -ArgumentList @(, $out)), 'Text', $true, $source.Token).Wait()
+    $in = New-Object byte[] 65536
+    while ($true) {
+      $message = New-Object IO.MemoryStream
+      do {
+        $part = $browserSocket.ReceiveAsync((New-Object System.ArraySegment[byte] -ArgumentList @(, $in)), $source.Token)
+        $part.Wait()
+        $message.Write($in, 0, $part.Result.Count)
+      } while (-not $part.Result.EndOfMessage)
+      $reply = [Text.Encoding]::UTF8.GetString($message.ToArray()) | ConvertFrom-Json
+      if ($reply.id -eq 1) { break }
+    }
+  } catch {
+    & $failed $_.Exception.GetBaseException().Message
+  } finally {
+    $browserSocket.Dispose()
+  }
+  if (-not $reply.result.targetId) { & $failed ([string]$reply.error.message) }
+  return @{ id = $reply.result.targetId }
+}
+
+# Opens a tab on the site and answers it ({ id }). The soak Chrome: a background window of its own
+# (New-SoakTab). The streaming Chrome: in front (Chrome's own /json/new) only with -Show, where the caller
+# brings the tab forward anyway (a site's film it is about to play); every other tab opens in the background
+# (New-BackgroundTab), never over the owner's full-screen film.
 function New-SiteTab {
   if ($Soak) { return New-SoakTab $soakBounds }
-  return Invoke-RestMethod -Method Put -Uri "http://127.0.0.1:$Port/json/new?$Origin" -TimeoutSec 5
+  if ($Show) { return Invoke-RestMethod -Method Put -Uri "http://127.0.0.1:$Port/json/new?$Origin" -TimeoutSec 5 }
+  return New-BackgroundTab
 }
 
 $originHost = ([Uri]$Origin).Host
@@ -254,8 +297,6 @@ $opened = $false
 $openedId = ''
 $reopened = $false
 $started = Get-Date
-$reopened = $false
-$started = Get-Date
 while (-not $tab) {
   $onSite = @(Get-Targets | Where-Object { $_.type -eq 'page' -and (Get-HostOf $_.url) -eq $originHost })
   $tab = $onSite | Where-Object { $_.title -and $_.title -ne $_.url -and $_.title -notmatch '^Just a moment' -and $_.title -ne $originHost } | Select-Object -First 1
@@ -281,14 +322,6 @@ while (-not $tab) {
   if ($onSite.Count -gt 0 -and -not $reopened -and (Get-Date) -gt $started.AddSeconds(10)) {
     $onSite | ForEach-Object { try { Invoke-RestMethod -Uri "http://127.0.0.1:$Port/json/close/$($_.id)" -TimeoutSec 3 | Out-Null } catch { } }
     $openedId = (New-SiteTab).id
-    $reopened = $true
-  }
-  # A tab left on Chrome's own error page (the site did not answer when it was opened) never
-  # loads by waiting: after a while it is closed and the site is opened once more. This is what
-  # lets a retry get through once the network reaches the site again.
-  if ($onSite.Count -gt 0 -and -not $reopened -and (Get-Date) -gt $started.AddSeconds(10)) {
-    $onSite | ForEach-Object { try { Invoke-RestMethod -Uri "http://127.0.0.1:$Port/json/close/$($_.id)" -TimeoutSec 3 | Out-Null } catch { } }
-    New-SiteTab | Out-Null
     $reopened = $true
   }
   if ((Get-Date) -gt $deadline) { Fail 'no_tab' "no loaded tab on $originHost" }

@@ -85,6 +85,13 @@ describe('the soak Chrome (R1.1)', () => {
     expect(CDP).toContain('newWindow = $true; background = $true');
     expect(CDP.match(/\/json\/new\?/g)).toHaveLength(1);
     expect(CDP).toContain('if ($Soak) { return New-SoakTab $soakBounds }');
+    // The streaming Chrome opens a tab in front only for -Show (a film about to play there); every other tab, an
+    // index's search page (ext.to) while the owner watches full screen included, opens in the background.
+    expect(CDP).toContain('if ($Show) { return Invoke-RestMethod -Method Put -Uri "http://127.0.0.1:$Port/json/new?$Origin" -TimeoutSec 5 }');
+    expect(CDP).toContain('return New-BackgroundTab');
+    expect(CDP).toContain("params = @{ url = $Origin; background = $true }");
+    // Every reopen of a stuck tab goes through New-SiteTab, never /json/new directly.
+    expect(CDP.match(/New-SiteTab/g)?.length).toBeGreaterThanOrEqual(3);
     expect(CDP).toContain('SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER');
     expect(CDP).not.toMatch(/extern bool SetWindowPlacement/);
   });
