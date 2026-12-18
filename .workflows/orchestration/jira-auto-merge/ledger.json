@@ -19,7 +19,7 @@
         "R4",
         "R5"
       ],
-      "status": "pending",
+      "status": "spawned",
       "task_id": null,
       "title": "State, markers, prompts and API"
     },
@@ -45,19 +45,19 @@
     },
     {
       "card": null,
-      "commit": null,
+      "commit": "2115441a9c0eb4854bfa012c979b6e90f38faa5a",
       "depends_on": [],
       "difficulty": "NORMAL",
       "n": 3,
-      "note": null,
+      "note": "pane 0.4.0: auto-merge switch, halt line + resume, glyphs, auto/you; 19 pass 0 fail (plan said 18: its Step 4 block holds 7 tests, code block stands per rung 3); only phase 3's task created, in root todos.md (rung 6); pushed on origin/phase-3-jira-auto-merge, not merged; proof: verified-first-pass /tmp/claude-1000/-home-miftah--worktrees-mcp-notes-jira-auto-merge-p3/d3cfb0e7-d92b-4362-bf31-2d9f0fd95927/scratchpad/plugin-test.txt",
       "package": "claude/mods/jira-sessions",
       "plan": ".workflows/plan/jira-auto-merge/phase-3.md",
-      "reported_at": null,
+      "reported_at": "2026-12-18T13:38:03+07:00",
       "satisfies": [
         "R2"
       ],
-      "status": "pending",
-      "task_id": null,
+      "status": "done",
+      "task_id": "P1-NOTES-JM03",
       "title": "The pane: toggle, glyph, halt line"
     },
     {
@@ -85,6 +85,6 @@
   "plan": "/home/miftah/mcp-notes/.workflows/orchestration/jira-auto-merge/PLAN.md",
   "repo": "/home/miftah/mcp-notes",
   "slug": "jira-auto-merge",
-  "updated": "2026-12-18T13:33:40+07:00",
+  "updated": "2026-12-18T13:38:03+07:00",
   "worktree": "/home/miftah/.worktrees/mcp-notes/jira-auto-merge"
 }
