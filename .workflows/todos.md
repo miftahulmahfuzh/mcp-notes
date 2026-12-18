@@ -3,16 +3,16 @@
 **Package Path**: `.`
 **Package Code**: NOTES
 **Last Updated**: 2026-12-18
-**Total Active Tasks**: 1
+**Total Active Tasks**: 0
 
 ## Quick Stats
 - P0 Critical: 0
-- P1 High: 1
+- P1 High: 0
 - P2 Medium: 0
 - P3 Low: 0
 - P4 Backlog: 0
 - Blocked: 0
-- Completed: 160
+- Completed: 161
 
 ---
 
@@ -41,6 +41,26 @@
     - Per-phase worktree vs the index's named worktree → proceed in the per-phase one (rung 6: the swarm ledger assigned it; integrator merges wave branches)
     - todos.md → only phase 1's task (P1-NOTES-JM01) was created; peers mint their own (rung 6: soak-screen precedent; phase 3 runs concurrently in its own worktree)
   - **Bookkeeping**: entry flipped in place (not moved to Completed Tasks), matching this repo's swarm precedent; Quick Stats brought back to what they were before this phase minted its task, plus one Completed. Phase 1 ticked in the worktree's `.workflows/plan/JIRA_AUTO_MERGE_PLAN.md` (Status `phase 1/4 complete`); the coordinator's index was not edited. No successor to unblock: phases 2-4 mint their own tasks in their own worktrees.
+- [x] **P1-NOTES-JM02** Phase 2: The auto-merge supervisor
+  - **Difficulty**: HARD
+  - **Type**: Feature
+  - **Context**: new `src/jira/autoMerge.ts` (`runAutoMergeTick`, the loop `startAutoMerge`); `src/jira/start.ts` (`startJiraAutoMerge` beside `startJiraWatch`; imports); `src/background.ts` (start and close it; `BackgroundOptions.sessionResumer`); `src/daemon.ts` (one `SessionResumer` for `createApp` and `startBackground`); `src/sessions/resume.ts` (only `messagePane`'s parameter type, `ResumeDeps` → `TmuxDeps`); new `tests/unit/jira/autoMerge.test.ts`. Exit: every rule of "Supervisor" above is a passing unit test with fakes, including restart with a row `sent`, the claim losing a race, each failure reason, a closed session, a session started by hand, a result reply with a null time, the old report never read as a result, and a live session with no status treated as busy; on throwaway daemons J1 to J8 print PASS; the daemon starts, restarts and stops cleanly with the supervisor; with the switch off nothing is sent.
+  - **Status**: completed
+  - **Plan Set**: `/home/miftah/mcp-notes/.workflows/orchestration/jira-auto-merge/PLAN.md` (phase 2 of 4)
+  - **Satisfies**: R3 — (3) Supervisor is a deterministic sequential queue inside the notes daemon, NOT an LLM agent: when a ticket session has finished its report and is idle, and auto-merge is on, queue it; type `p` into one session's tmux pane at a time (note: text+Enter in a single send-keys burst does not submit; send separately), wait for completion, record the outcome per ticket, then next. `p` keeps its existing meaning in agentic_golang (merge to main -> deploy_staging -> verify on staging -> Jira comment/move to fixed -> TRD/docs update -> worktree+branch cleanup; comment-only path for not-our-bug tickets). Turning the toggle on also drains sessions already waiting.; R4 — (4) Robustness: idle != done, so the ticket prompt (src/jira/prompt.ts) must end its report with a fixed machine-readable marker line (ready with fix / ready no fix / blocked) and only marked sessions get `p`; `p` outcome must also be machine-readable (merged / comment-only / failed); a failed `p` HALTS the queue until the owner clears it; queue state survives a daemon restart and never types `p` twice into the same session; closed sessions that are ready must be resumed (with the ticket permission mode) before `p`; sessions started by hand with /fix-jira-ticket are included. · criteria: R3.1, R3.2, R3.3, R3.4, R4.2, R4.3, R4.4, R4.5, R4.6
+  - **Depends on**: P1-NOTES-JM01
+  - **Plan**: `.workflows/plan/P1-NOTES-JM02.md`
+  - **Completed**: 2026-12-18 14:15
+  - **Method**: /implement
+  - **Files**: src/jira/autoMerge.ts, src/jira/start.ts, src/background.ts, src/daemon.ts, src/sessions/resume.ts, tests/unit/jira/autoMerge.test.ts, .workflows/todos.md, .workflows/plan/P1-NOTES-JM02.md, .workflows/plan/JIRA_AUTO_MERGE_PLAN.md, .workflows/package_readme.md
+  - **Proof**: verified-first-pass — 8 journeys, evidence /home/miftah/.local/state/notesd-verify/1218-135033-933981/evidence (J2-J5), /home/miftah/.local/state/notesd-verify/1218-140007-958269/evidence (J6-J8 + go-button neighbour check)
+  - **Drift**:
+    - The plan's autoMerge.ts block did not typecheck (TS2322: `text !== null && result === 'failed'` does not narrow `result` on the next line). Changed to `if (result === 'failed') … failedReason(text ?? '')` with a one-line comment; behaviour identical (a result is only ever read from a non-null reply).
+    - Ran in the swarm's per-phase worktree jira-auto-merge-p2 on branch phase-2-jira-auto-merge, not the index's feature/jira-auto-merge worktree.
+    - Proof driver am-proof.sh stayed in the scratchpad, not committed (per plan).
+  - **Decided**:
+    - Index names worktree jira-auto-merge / feature/jira-auto-merge but the swarm launched this phase in jira-auto-merge-p2 → implemented here (rung 6: the swarm's per-phase worktree convention, as phase 1 did)
+  - **Bookkeeping**: entry flipped in place (not moved to Completed Tasks), matching this repo's swarm precedent; Quick Stats set to the true count after this phase (P1 High 0, Total Active 0, Completed 161). Phase 2 ticked in the worktree's `.workflows/plan/JIRA_AUTO_MERGE_PLAN.md` (TaskID cell, Status `phase 2/4 complete`); the coordinator's index was not edited. No successor to unblock: phase 4 mints its own task in its own worktree.
 - [x] **P1-NOTES-JM03** Phase 3: The pane: toggle, glyph, halt line
   - **Difficulty**: NORMAL
   - **Type**: Feature
