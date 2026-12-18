@@ -2102,10 +2102,15 @@ export const reminders = pgTable(
 export type ReminderRow = typeof reminders.$inferSelect
 
 /**
- * The Jira watch (migrations 0046 to 0048, src/jira/*). Written only by JiraWatchRepo (src/jira/repo.ts). `jira_watch_state` is
+ * The Jira watch (migrations 0046 to 0048 and 0050, src/jira/*). Written only by JiraWatchRepo (src/jira/repo.ts). `jira_watch_state` is
  * one row: `since` is when this machine first watched, and only a ticket Jira created after it ever opens a session.
+ * It also holds the auto-merge switch (off until the owner flips it) and the queue's halt: the ticket whose merge
+ * failed, why, and when; all three are set, or none.
  * `jira_watch_issues` is one row per ticket a session was opened (or tried) for, so a ticket opens one session, once,
  * whoever opened it: the watch (`source` 'watch') or the owner with `/fix-jira-ticket` (`source` 'manual').
+ * `merge_state` is the auto-merge queue's: null (never typed into), 'sent' (claimed, written BEFORE the prompt is
+ * typed, so a ticket is typed into at most once), then one of 'merged', 'comment-only', 'failed', which are final.
+ * The check constraints keep the merge times consistent with it.
  * Per machine, never on Neon: not in SHARED_IMPORT_TABLES.
  */
 export const jiraWatchState = pgTable(
@@ -2113,8 +2118,20 @@ export const jiraWatchState = pgTable(
   {
     id: integer('id').primaryKey(),
     since: timestamp('since', { withTimezone: true, mode: 'date' }).notNull(),
+    /** The auto-merge switch (migration 0050). Flipped only with POST /api/jira/auto-merge. */
+    autoMerge: boolean('auto_merge').notNull().default(false),
+    /** The queue's halt (migration 0050): set by a failed merge, cleared with POST /api/jira/auto-merge/resume. */
+    autoMergeHaltedKey: text('auto_merge_halted_key'),
+    autoMergeHaltedReason: text('auto_merge_halted_reason'),
+    autoMergeHaltedAt: timestamp('auto_merge_halted_at', { withTimezone: true, mode: 'date' }),
   },
-  (t) => [check('jira_watch_state_one_row', sql`${t.id} = 1`)],
+  (t) => [
+    check('jira_watch_state_one_row', sql`${t.id} = 1`),
+    check(
+      'jira_watch_state_halt_check',
+      sql`(${t.autoMergeHaltedKey} is null) = (${t.autoMergeHaltedReason} is null) and (${t.autoMergeHaltedKey} is null) = (${t.autoMergeHaltedAt} is null)`,
+    ),
+  ],
 )
 
 export const jiraWatchIssues = pgTable(
@@ -2135,11 +2152,24 @@ export const jiraWatchIssues = pgTable(
     lastError: text('last_error'),
     seenAt: timestamp('seen_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
     spawnedAt: timestamp('spawned_at', { withTimezone: true, mode: 'date' }),
+    /** The auto-merge queue's state of this ticket (migration 0050): null, 'sent', 'merged', 'comment-only' or 'failed'. */
+    mergeState: text('merge_state'),
+    /** When the queue claimed the ticket, just before typing into its session (migration 0050). */
+    mergeSentAt: timestamp('merge_sent_at', { withTimezone: true, mode: 'date' }),
+    /** When the queue recorded the final state (migration 0050). */
+    mergeDoneAt: timestamp('merge_done_at', { withTimezone: true, mode: 'date' }),
+    /** Why a merge failed, or what the result line said, cut to 500 characters (migration 0050). */
+    mergeDetail: text('merge_detail'),
   },
   (t) => [
     check('jira_watch_issues_key_check', sql`length(${t.key}) between 1 and 64`),
     check('jira_watch_issues_status_check', sql`${t.status} in ('spawned', 'failed')`),
     check('jira_watch_issues_source_check', sql`${t.source} in ('watch', 'manual')`),
+    check('jira_watch_issues_merge_state_check', sql`${t.mergeState} in ('sent', 'merged', 'comment-only', 'failed')`),
+    check(
+      'jira_watch_issues_merge_times_check',
+      sql`case when ${t.mergeState} is null then ${t.mergeSentAt} is null and ${t.mergeDoneAt} is null when ${t.mergeState} = 'sent' then ${t.mergeSentAt} is not null and ${t.mergeDoneAt} is null else ${t.mergeSentAt} is not null and ${t.mergeDoneAt} is not null end`,
+    ),
     index('jira_watch_issues_spawned_idx').on(t.spawnedAt),
   ],
 )

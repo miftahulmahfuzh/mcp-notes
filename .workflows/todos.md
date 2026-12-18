@@ -2,7 +2,7 @@
 
 **Package Path**: `.`
 **Package Code**: NOTES
-**Last Updated**: 2026-12-15
+**Last Updated**: 2026-12-18
 **Total Active Tasks**: 1
 
 ## Quick Stats
@@ -12,7 +12,7 @@
 - P3 Low: 0
 - P4 Backlog: 0
 - Blocked: 0
-- Completed: 158
+- Completed: 159
 
 ---
 
@@ -21,6 +21,26 @@
 ### [P0] Critical
 
 ### [P1] High
+- [x] **P1-NOTES-JM01** Phase 1: State, markers, prompts and API
+  - **Difficulty**: NORMAL
+  - **Type**: Feature
+  - **Context**: `src/db/schema.ts` and the generated `drizzle/0050_jira_auto_merge.sql`, `drizzle/meta/0050_snapshot.json`, `drizzle/meta/_journal.json`; `src/jira/repo.ts`; new `src/jira/markers.ts`; new `src/jira/eligibility.ts`; `src/jira/prompt.ts`; `src/jira/sessionsView.ts`; `src/http/jiraApi.ts`; `scripts/docs/httpRoutes.ts` and the regenerated `docs/guide/reference/http-api.md`; `tests/unit/jira/{api,watch,manual}.test.ts`, new `markers.test.ts`, `eligibility.test.ts`; new `tests/integration/jiraWatch.repo.int.test.ts`. Exit: `npm run typecheck`, `npm test`, `npm run docs:check` and `npm run test:int -- tests/integration/jiraWatch.repo.int.test.ts` pass; on a throwaway daemon (from the worktree, with the invariant 8 variables) J1 to J4 end as stated: the switch is stored and survives a restart, both POSTs answer 403 off this machine and change nothing, and `GET /api/jira/sessions` carries `auto_merge`, `report`, `merge` and `last_prompt_by`. `auto_merge.current` and `queued` are computed but nothing sends yet. The route descriptions link `sessions.md#auto-merge`, which phase 4 creates; the docs check reads only the file part of a link, so it passes before then.
+  - **Status**: completed
+  - **Plan Set**: `/home/miftah/mcp-notes/.workflows/orchestration/jira-auto-merge/PLAN.md` (phase 1 of 4)
+  - **Satisfies**: R1 — (1) state persisted in the daemon's Postgres (new column on one-row `jira_watch_state`), survives reboot; loopback-only endpoint to flip it; returned by GET /api/jira/sessions.; R4 — (4) Robustness: idle != done, so the ticket prompt (src/jira/prompt.ts) must end its report with a fixed machine-readable marker line (ready with fix / ready no fix / blocked) and only marked sessions get `p`; `p` outcome must also be machine-readable (merged / comment-only / failed); a failed `p` HALTS the queue until the owner clears it; queue state survives a daemon restart and never types `p` twice into the same session; closed sessions that are ready must be resumed (with the ticket permission mode) before `p`; sessions started by hand with /fix-jira-ticket are included.; R5 — (5) Rewrite the now-reversed rule ("never make it merge, deploy or write to Jira") in prompt.ts and mcp-notes CLAUDE.md line ~116 as "unless auto-merge is on"; update docs/guide/sessions.md, http-api.md, the mod README, the verify-notesd jira-watch feature entry, and tests (tests/unit/jira/*, mod tests). · criteria: R1.1, R1.2, R1.3, R4.1, R5.1
+  - **Depends on**: —
+  - **Plan**: `.workflows/plan/P1-NOTES-JM01.md`
+  - **Completed**: 2026-12-18 13:39
+  - **Method**: /implement
+  - **Files**: src/db/schema.ts, drizzle/0050_jira_auto_merge.sql, drizzle/meta/0050_snapshot.json, drizzle/meta/_journal.json, src/jira/markers.ts, src/jira/eligibility.ts, src/jira/repo.ts, src/jira/prompt.ts, src/jira/sessionsView.ts, src/http/jiraApi.ts, scripts/docs/httpRoutes.ts, docs/guide/reference/http-api.md, tests/unit/jira/api.test.ts, tests/unit/jira/watch.test.ts, tests/unit/jira/manual.test.ts, tests/unit/jira/markers.test.ts, tests/unit/jira/eligibility.test.ts, tests/integration/jiraWatch.repo.int.test.ts, .workflows/todos.md, .workflows/plan/P1-NOTES-JM01.md, .workflows/plan/JIRA_AUTO_MERGE_PLAN.md
+  - **Proof**: verified-first-pass — 4 journeys, evidence /home/miftah/.local/state/notesd-verify/1218-133807-871436/evidence
+  - **Drift**:
+    - npm run db:generate ran with the plan's placeholder DATABASE_URL_UNPOOLED (no .env.local in the worktree; generate never connects). 0050_jira_auto_merge.sql is statement-for-statement what the plan expects.
+    - The phase ran in the swarm's per-phase worktree jira-auto-merge-p1 on branch phase-1-jira-auto-merge, not the index's feature/jira-auto-merge worktree; the integrator merges the wave.
+  - **Decided**:
+    - Per-phase worktree vs the index's named worktree → proceed in the per-phase one (rung 6: the swarm ledger assigned it; integrator merges wave branches)
+    - todos.md → only phase 1's task (P1-NOTES-JM01) was created; peers mint their own (rung 6: soak-screen precedent; phase 3 runs concurrently in its own worktree)
+  - **Bookkeeping**: entry flipped in place (not moved to Completed Tasks), matching this repo's swarm precedent; Quick Stats brought back to what they were before this phase minted its task, plus one Completed. Phase 1 ticked in the worktree's `.workflows/plan/JIRA_AUTO_MERGE_PLAN.md` (Status `phase 1/4 complete`); the coordinator's index was not edited. No successor to unblock: phases 2-4 mint their own tasks in their own worktrees.
 - [x] **P1-NOTES-SK01** Phase 1: The soak Chrome
   - **Difficulty**: HARD
   - **Type**: Feature
