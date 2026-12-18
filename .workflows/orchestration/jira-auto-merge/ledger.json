@@ -6,21 +6,21 @@
   "phases": [
     {
       "card": null,
-      "commit": null,
+      "commit": "d65cef6",
       "depends_on": [],
       "difficulty": "NORMAL",
       "n": 1,
-      "note": null,
+      "note": "auto-merge switch, markers, prompts, repo and two loopback routes; migration 0050; on branch phase-1-jira-auto-merge (per-phase worktree); only phase 1's task minted, peers mint their own; proof: verified-first-pass /home/miftah/.local/state/notesd-verify/1218-133807-871436/evidence",
       "package": "src/jira`, `src/http`, `src/db",
       "plan": ".workflows/plan/jira-auto-merge/phase-1.md",
-      "reported_at": null,
+      "reported_at": "2026-12-18T13:40:35+07:00",
       "satisfies": [
         "R1",
         "R4",
         "R5"
       ],
-      "status": "spawned",
-      "task_id": null,
+      "status": "done",
+      "task_id": "P1-NOTES-JM01",
       "title": "State, markers, prompts and API"
     },
     {
@@ -39,7 +39,7 @@
         "R3",
         "R4"
       ],
-      "status": "pending",
+      "status": "spawned",
       "task_id": null,
       "title": "The auto-merge supervisor"
     },
@@ -85,6 +85,6 @@
   "plan": "/home/miftah/mcp-notes/.workflows/orchestration/jira-auto-merge/PLAN.md",
   "repo": "/home/miftah/mcp-notes",
   "slug": "jira-auto-merge",
-  "updated": "2026-12-18T13:38:03+07:00",
+  "updated": "2026-12-18T13:44:38+07:00",
   "worktree": "/home/miftah/.worktrees/mcp-notes/jira-auto-merge"
 }
