@@ -1,0 +1,90 @@
+{
+  "branch": "feature/jira-auto-merge",
+  "coordinator": "orch-jira-auto-merge",
+  "coordinator_session_id": "be010065-bd9e-44e0-9112-7d3d5f1ac536",
+  "created": "2026-12-18T13:33:40+07:00",
+  "phases": [
+    {
+      "card": null,
+      "commit": null,
+      "depends_on": [],
+      "difficulty": "NORMAL",
+      "n": 1,
+      "note": null,
+      "package": "src/jira`, `src/http`, `src/db",
+      "plan": ".workflows/plan/jira-auto-merge/phase-1.md",
+      "reported_at": null,
+      "satisfies": [
+        "R1",
+        "R4",
+        "R5"
+      ],
+      "status": "pending",
+      "task_id": null,
+      "title": "State, markers, prompts and API"
+    },
+    {
+      "card": null,
+      "commit": null,
+      "depends_on": [
+        1
+      ],
+      "difficulty": "HARD",
+      "n": 2,
+      "note": null,
+      "package": "src/jira`, `src/sessions`, daemon wiring",
+      "plan": ".workflows/plan/jira-auto-merge/phase-2.md",
+      "reported_at": null,
+      "satisfies": [
+        "R3",
+        "R4"
+      ],
+      "status": "pending",
+      "task_id": null,
+      "title": "The auto-merge supervisor"
+    },
+    {
+      "card": null,
+      "commit": null,
+      "depends_on": [],
+      "difficulty": "NORMAL",
+      "n": 3,
+      "note": null,
+      "package": "claude/mods/jira-sessions",
+      "plan": ".workflows/plan/jira-auto-merge/phase-3.md",
+      "reported_at": null,
+      "satisfies": [
+        "R2"
+      ],
+      "status": "pending",
+      "task_id": null,
+      "title": "The pane: toggle, glyph, halt line"
+    },
+    {
+      "card": null,
+      "commit": null,
+      "depends_on": [
+        1,
+        2,
+        3
+      ],
+      "difficulty": "EASY",
+      "n": 4,
+      "note": null,
+      "package": "docs, `.claude/skills/verify-notesd",
+      "plan": ".workflows/plan/jira-auto-merge/phase-4.md",
+      "reported_at": null,
+      "satisfies": [
+        "R5"
+      ],
+      "status": "pending",
+      "task_id": null,
+      "title": "Rules, guide and verification entry"
+    }
+  ],
+  "plan": "/home/miftah/mcp-notes/.workflows/orchestration/jira-auto-merge/PLAN.md",
+  "repo": "/home/miftah/mcp-notes",
+  "slug": "jira-auto-merge",
+  "updated": "2026-12-18T13:33:40+07:00",
+  "worktree": "/home/miftah/.worktrees/mcp-notes/jira-auto-merge"
+}
