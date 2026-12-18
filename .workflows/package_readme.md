@@ -2863,6 +2863,7 @@ A deterministic sequential queue in the daemon (code, not a model) that merges J
 - `JiraWatchRepo` stays the only writer of both Jira tables (`AutoMergeStore` = `autoMerge`, `sessions`, `claimMerge`, `finishMerge`, `haltAutoMerge`).
 - Wiring: `startDaemon` builds one `defaultSessionResumer(deps)` and hands it to `createApp` (`sessionResume`) and to `startBackground` (`BackgroundOptions.sessionResumer`). Its memory of windows opened moments ago then covers the pane's go button and the queue alike, so a session is never resumed twice. `messagePane` now takes `TmuxDeps` (`src/sessions/resume.ts`).
 - Tests: `tests/unit/jira/autoMerge.test.ts`.
+- Docs and proof (jira-auto-merge phase 4, P1-NOTES-JM04): how it works for the owner is `docs/guide/sessions.md` ("Auto-merge"); the CLAUDE.md Jira watch rule now has an Auto-merge sub-rule (a ticket session merges only after a `p` typed in it; never switch auto-merge on against the live daemon). `verify-notesd` proves it with the `features/jira-watch.md` entry and its journey `.claude/skills/verify-notesd/scripts/jira/auto-merge.sh <RUN>` (seeded ticket sessions, fake tmux, no Jira, no model).
 
 ### src/deps.ts, src/daemon.ts, src/background.ts, src/main.ts
 

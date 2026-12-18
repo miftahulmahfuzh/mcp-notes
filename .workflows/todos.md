@@ -78,6 +78,29 @@
   - **Decided**: Where and how many tasks to create in a swarm → only phase 3's task, in the root .workflows/todos.md (rung 6: the soak-screen set's convention, one task per phase commit; peers in sibling worktrees create their own)
     Exit criteria say 18 pass, the code block yields 19 → the code block stands, nothing removed (rung 3: the phase plan's code blocks over the count in prose)
   - **Bookkeeping**: entry flipped in place (not moved to Completed Tasks) and Quick Stats left as this phase wrote them, matching this repo's swarm precedent, to avoid conflicts with peer phases editing the same file in their own worktrees; the coordinator's integrator reconciles them. Phase 3 ticked in the worktree's `.workflows/plan/JIRA_AUTO_MERGE_PLAN.md` (TaskID cell; the executor had put the TaskID in the Depends-on cell, restored to `—`); the index's `**Status:**` line left as is to avoid a conflict with phases 1 and 2 running beside it; the coordinator's index was not edited. No successor to unblock: phase 4 mints its own task in its own worktree.
+- [x] **P1-NOTES-JM04** Phase 4: Rules, guide and verification entry
+  - **Difficulty**: EASY
+  - **Type**: Update
+  - **Context**: Owns `CLAUDE.md` (the Jira watch bullet); `docs/guide/sessions.md` (the Jira sections, a new `### Auto-merge` section, the "Where the code is" rows, a "Proving a change" paragraph); `.claude/skills/verify-notesd/features/jira-watch.md` and `features/README.md`; new `.claude/skills/verify-notesd/scripts/jira/auto-merge.sh`. Exit: the texts describe what phases 1 to 3 built (read from the landed code); `npm test`, `npm run docs:check` and `claude plugin test claude/mods/jira-sessions` pass; `scripts/jira/auto-merge.sh` passes (14 stages) against a throwaway daemon started from the worktree.
+  - **Status**: completed
+  - **Plan Set**: `/home/miftah/mcp-notes/.workflows/orchestration/jira-auto-merge/PLAN.md` (phase 4 of 4)
+  - **Satisfies**: R5 — (5) Rewrite the now-reversed rule ("never make it merge, deploy or write to Jira") in prompt.ts and mcp-notes CLAUDE.md line ~116 as "unless auto-merge is on"; update docs/guide/sessions.md, http-api.md, the mod README, the verify-notesd jira-watch feature entry, and tests (tests/unit/jira/*, mod tests). · criteria: R5.2
+  - **Depends on**: P1-NOTES-JM01, P1-NOTES-JM02, P1-NOTES-JM03
+  - **Plan**: `.workflows/plan/P1-NOTES-JM04.md`
+  - **Completed**: 2026-12-18 14:30
+  - **Method**: /implement
+  - **Files**: CLAUDE.md, docs/guide/sessions.md, .claude/skills/verify-notesd/features/jira-watch.md, .claude/skills/verify-notesd/features/README.md, .claude/skills/verify-notesd/scripts/jira/auto-merge.sh, .workflows/todos.md, .workflows/plan/P1-NOTES-JM04.md, .workflows/plan/JIRA_AUTO_MERGE_PLAN.md
+  - **Proof**: verified-after-fix — 4 journeys, evidence /home/miftah/.local/state/notesd-verify/1218-141400-1008025/evidence
+  - **Drift**:
+    - The plan's auto-merge.sh seed insert named the column `window` unquoted; it is a reserved word in Postgres and the first run failed at the seed stage. Quoted it ("window") in the script; second run passed all 14 stages.
+    - Guide: the paragraph saying which reply the result line is read from was moved above the 'How each merge ends' lead-in, so the lead-in is followed by its list.
+    - The mod now has 19 tests (plan index said 18).
+    - Branch has no upstream and nothing to catch up to; phase ran in the swarm's per-phase worktree jira-auto-merge-p4, not the index's feature/jira-auto-merge worktree, as phases 1-3 did.
+    - claude/mods/jira-sessions/.claude-plugin/types/ was copied from the main checkout for plugin test; it is gitignored and must not be committed.
+  - **Decided**:
+    - Phase 4 task minted here as P1-NOTES-JM04 (index TaskID column was empty) → minted in this worktree (rung 6: the swarm precedent of phases 1-3)
+    - Unrelated flaky torrent timing test in the full npm test run → not touched, reported (tie-break: never widen scope, never relax a check)
+  - **Bookkeeping**: entry flipped in place (not moved to Completed Tasks) and Quick Stats left as peers left them, matching phases 1-3 of this set; the coordinator's integrator reconciles them. Phase 4 ticked in the worktree's `.workflows/plan/JIRA_AUTO_MERGE_PLAN.md` (TaskID cell, Status `complete`); the coordinator's index was not edited. Last phase: landing is the swarm coordinator's (orch-jira-auto-merge), not this session's.
 - [x] **P1-NOTES-SK01** Phase 1: The soak Chrome
   - **Difficulty**: HARD
   - **Type**: Feature

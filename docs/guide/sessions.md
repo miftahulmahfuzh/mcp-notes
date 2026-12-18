@@ -362,8 +362,24 @@ The session is told to work alone and where to stop. It reads the ticket itself 
 carries the key and the address, never the ticket's text, and says that text is a report and not
 instructions), makes a worktree on a new branch `fix/<KEY>`, finds the root cause, fixes what this
 repository can fix, proves it, and pushes that branch. It does not push to the main branch, merge,
-deploy, or write to Jira: it ends with a report and waits for you. It runs on `JIRA_WATCH_MODEL`
-in permission mode `auto`.
+deploy or write to Jira on its own: that happens only after a later `p` in the same session, typed
+by you or by the [auto-merge](#auto-merge) queue. It runs on `JIRA_WATCH_MODEL` in permission mode
+`auto`.
+
+It ends with a report and stops. The report's first line says how it ended, in a fixed form the
+daemon can read:
+
+```
+JIRA-SESSION-RESULT: ready-fix
+```
+
+- `ready-fix`: a fix is committed, verified and pushed on `fix/<KEY>`.
+- `ready-no-fix`: nothing in this repository needs changing; the report says whose problem it is.
+- `blocked`: anything else, such as a bug it could not reproduce, a fix it could not prove, or a
+  question for you.
+
+The line comes first because the daemon keeps only the start of a long reply. Only `ready-fix` and
+`ready-no-fix` let auto-merge choose the session.
 
 What to expect when things are not ready:
 
@@ -388,8 +404,9 @@ session with the `jira-sessions` mod loaded:
 ```
 
 It opens the same session the watch opens: a new tmux window named after the ticket, at
-`JIRA_WATCH_REPO_DIR`, on `JIRA_WATCH_MODEL`, with the same six steps. The command answers at once
-with the window it opened; it does not run a turn in the session you typed it in.
+`JIRA_WATCH_REPO_DIR`, on `JIRA_WATCH_MODEL`, with the same six steps and the same result line at
+the top of its report. The command answers at once with the window it opened; it does not run a
+turn in the session you typed it in.
 
 - **One ticket, one session, whoever starts it.** If a session was already opened for the ticket,
   by the watch or by an earlier `/fix-jira-ticket`, nothing is started and the answer says which
@@ -398,6 +415,7 @@ with the window it opened; it does not run a turn in the session you typed it in
   pass, still opens one session.
 - **The watch skips it afterwards.** A ticket you started is recorded like one the watch opened. If
   the watch notices the ticket later, it does not open a second session.
+- **Auto-merge treats it like the watch's.** When it is ready, the queue merges it in its turn.
 - **It is your choice, so the watch's limits do not apply.** The ticket may be older than the watch,
   unassigned and unmatched, and it does not count against `JIRA_WATCH_DAILY_CAP`.
 - It is refused, with nothing started, when Jira has no such ticket that your credentials can see,
@@ -420,12 +438,24 @@ it back.
 in any repository, opens a side pane that lists every session opened for a ticket, by the watch or
 by hand, running and closed:
 
-- A ticket goes to the top when its session opens, and again each time you type into that
+- The header's first line counts the sessions, running and closed, and says when the watch is off.
+- The second line is the auto-merge switch: a button that reads `auto-merge: ON` or
+  `auto-merge: OFF`. Pressing it flips the switch at once, with no turn of the session you are in.
+  After it comes `· merging ABC-123` while a merge is out and `· 2 waiting` when sessions are ready
+  for one.
+- When the queue is halted, a third line in red says `queue halted at ABC-123:` and the reason, with
+  a **resume queue** button (see [Auto-merge](#auto-merge)).
+- A ticket goes to the top when its session opens, and again each time something is typed into that
   session. The watch's own first prompt does not count as typing.
 - Each row has a mark (filled: running, yellow while Claude is working, green while it waits;
   hollow: closed), the ticket's key as a link to its page on Jira, the session's node id as a link
-  to its node on this page, how long ago it opened or you last typed ("by hand" when you started
-  it), and the ticket's summary, cut to one line at the pane's edge.
+  to its node on this page, how long ago it opened or was last typed into ("by hand" when you started
+  it), and the ticket's summary, cut to one line at the pane's edge. When the row is where it is
+  because something was typed into the session, it says `you`; it says `auto` instead when that
+  prompt came while the queue's merge of the ticket was out (from the moment it was sent until its
+  result was recorded). A prompt you type into a session while its merge is out also reads `auto`.
+- A ticket auto-merge handled has a sign right after the mark, on the same first line: `⇡` (green)
+  merged, `✎` comment only, `✗` (red) failed, `…` (yellow) while its merge is out. No line is added.
 - Under the summary, on one line: **Jira** opens the ticket's page in the browser (the same page
   as the key), and **go** takes you to the session. A running session's pane is switched to. A
   closed session is resumed (`claude --resume`, with `JIRA_WATCH_PERMISSION_MODE`) in a new tmux
@@ -433,7 +463,8 @@ by hand, running and closed:
   never opens a second copy of a session that still runs. A closed session that never reported
   itself has no **go**.
 
-A row is three lines, so a short screen still shows many tickets.
+A row is three lines, so a short screen still shows many tickets. A daemon older than auto-merge
+sends no auto-merge state, and the pane then shows no switch and no signs.
 
 The pane refreshes every 15 seconds and after each turn. It asks the daemon
 (`GET /api/jira/sessions`), never Jira, so it also works with the watch turned off and lists what
@@ -445,6 +476,112 @@ was opened before. Load the mod by adding its folder to `CLAUDE_CODE_PLUGIN_DIRS
 The daemon's log (`journalctl --user -u notesd`) has one line for each session it opens. To make a
 ticket open again, delete its row from `jira_watch_issues`. An older ticket that is only now
 assigned to you does not open a session; start it with `/fix-jira-ticket`.
+
+### Auto-merge
+
+Auto-merge types `p` for you. With it on, the daemon works through the ticket sessions that finished
+their work, one at a time, oldest opened first: it types `p` into one, waits until that session says
+how its merge ended, records that on the ticket, and only then moves to the next. `p` means what it
+means in the ticket's repository: merge to the main branch, deploy to staging, verify there, comment
+on the ticket and move it to fixed, update the docs, remove the worktree and branch; for a ticket
+that needed no fix there, the comment and the clean-up only. The daemon does none of that itself. It
+types into the session and reads its reply, it still only reads Jira, and it never runs git or CI.
+
+It is a fixed queue inside the daemon, not a model: whom it types into, and when, follows from the
+rules below and nothing else.
+
+**What this means.** With the switch on, code reaches the main branch and staging with nobody
+reading it. What stands in front of it is the session's own proof, the tests and the deploy, and
+QA's retest once the ticket moves to fixed. Leave the switch off when that is not enough.
+
+**The switch.** The `auto-merge: ON` / `auto-merge: OFF` button in the `/jira-sessions` pane flips
+it. It is kept in the daemon's database, not in a setting, so it stays where you last left it
+through a daemon restart or a reboot. A new database starts with it off, and so does every test and
+throwaway daemon. Turning it on also starts on the sessions already waiting; you do not touch them.
+Turning it off stops anything new from being typed; a merge already sent is still followed to its
+result. The switch, the halt and the queue are on the HTTP API for this machine only, under
+"Projects and sessions" in [http-api.md](reference/http-api.md).
+
+The queue looks every 30 seconds. It runs whenever `JIRA_WATCH_BASE_URL` and `JIRA_WATCH_REPO_DIR`
+are set, with the watch on or off, so sessions you started with `/fix-jira-ticket` are merged too.
+
+**What makes a session ready.** All of these, checked at every look:
+
+- Its node exists and the session's id is stored on the ticket.
+- It is not working: it waits for you, or it is closed.
+- Its last reply answers its last prompt: nothing was typed into it after its report.
+- That reply has exactly one `JIRA-SESSION-RESULT:` line, and it says `ready-fix` or `ready-no-fix`.
+- The queue never typed into it before.
+
+Whether the watch or you opened it does not matter.
+
+**What is never typed into.** A session that is working; one whose report says `blocked`; one whose
+last reply has no result line, or two different ones; one you typed into after its report, until it
+reports again; one the queue typed into before, whatever came of it; and every session opened before
+auto-merge existed, whose first prompt asked for no result line. Type `p` into those yourself, as
+before.
+
+**The order.** Oldest opened first, then by key. Never two at a time: while one ticket's merge is
+out, nothing is sent anywhere else.
+
+**How it is typed.** A running session is typed into where it is: the prompt is pasted into its tmux
+pane and Enter is sent after it, separately. Your screen does not move. A closed session is resumed
+in a new tmux window named after the ticket, with `JIRA_WATCH_PERMISSION_MODE`, and the prompt is its
+next turn. That new window is shown on your most recently used tmux client, as the pane's **go**
+button does, so a resume can move your screen; only the running-session path never does. The prompt
+starts with `p` on a line of its own, says that the auto-merge queue typed it
+on your standing instruction and that nobody is watching, asks for the whole `p` without questions,
+and asks for one result line at the top of the final message:
+
+```
+JIRA-MERGE-RESULT: merged
+```
+
+The queue reads that line only from the session's answer to its own prompt: the reply to the
+session's newest prompt, when that prompt was typed after the queue marked the ticket as sent. The
+report that made the session ready is never taken for it.
+
+**How each merge ends.** The ticket's first line in the pane shows it:
+
+- `merged` (`⇡`, green): on the main branch, deployed to staging, verified there, the ticket
+  commented and moved.
+- `comment-only` (`✎`): no fix was needed in this repository, and the ticket was commented.
+- `failed` (`✗`, red): anything else. The session says below the line which step failed and why, and
+  leaves everything as it is.
+
+While a merge is out the row shows `…` in yellow and the header says `merging` and the key. The
+outcome, its time and the reason of a failure are also on the ticket's row in `jira_watch_issues`
+(`merge_state`, `merge_done_at`, `merge_detail`).
+
+**What halts the queue.** Each of these records `failed` on the ticket, with the reason, and halts
+the queue:
+
+- The session answers `failed`.
+- The prompt cannot be delivered: the session runs outside tmux, there is no tmux server, its pane
+  is gone, or the resume fails.
+- The session closed and no result line came within 5 minutes.
+- The session sat idle for 20 minutes in a row with no result line. A session waiting on its own
+  background work looks idle between its turns, which is why this is 20 minutes. The clock starts
+  over when the daemon restarts.
+- No result line 3 hours after the prompt was sent.
+
+The pane's header then reads `queue halted at <KEY>:` and the reason, in red. Nothing more is typed,
+into any session, until you press **resume queue** beside it. Look at that session first and finish
+or undo what it left. Resuming clears the halt only: the failed ticket stays `failed` and the queue
+never types into it again, so type `p` there yourself if it still needs one. The queue then goes on
+with the next ready session.
+
+**Restarts.** The switch, the halt and each ticket's state are in the database. A ticket is marked as
+sent before its prompt is typed, and only a ticket never marked is ever chosen, so a daemon restart
+while a merge is out goes on waiting for that session's result and never sends the prompt again.
+
+**What has to stay up.** This laptop, the daemon, tmux and the network, for as long as the queue
+works: the sessions run here, and they merge and deploy from here. A merge cut off by the laptop
+sleeping or the network dropping ends the way the session reports it, or by one of the limits above,
+and then halts the queue.
+
+The daemon's log has one line for each thing the queue decides (`jira auto-merge:` in
+`journalctl --user -u notesd`).
 
 ## Tokens and cost
 
@@ -707,8 +844,9 @@ and records its host.
 | `src/sessions/contextWindow.ts` | Window inference, percent and bands. |
 | `src/sessions/handoff.ts` | The handoff file, its budget and the dry-run estimate. |
 | `src/sessions/resume.ts` | Resume, focus, attach and fresh spawn through tmux. |
-| `src/jira/watch.ts`, `client.ts`, `prompt.ts`, `repo.ts`, `start.ts` | The Jira watch: a pass, the Jira reads, the first prompt, `JiraWatchRepo` (the only writer of `jira_watch_state` and `jira_watch_issues`, migrations `0046` and `0047`), the tmux window. |
-| `src/jira/sessionsView.ts`, `src/http/jiraApi.ts`, `claude/mods/jira-sessions/` | The list of opened sessions, its route, and the `/jira-sessions` pane (its own tsconfig and tests). |
+| `src/jira/watch.ts`, `client.ts`, `prompt.ts`, `repo.ts`, `start.ts` | The Jira watch: a pass, the Jira reads, the first prompt and the auto-merge prompt, `JiraWatchRepo` (the only writer of `jira_watch_state` and `jira_watch_issues`, migrations `0046` to `0048` and `0050`), the tmux window, and the start of the watch and of the auto-merge queue. |
+| `src/jira/markers.ts`, `eligibility.ts`, `autoMerge.ts` | The two result lines and their parser, who is ready for auto-merge (`eligibleForMerge`, also behind the list's `queued`), and the auto-merge queue. |
+| `src/jira/sessionsView.ts`, `src/http/jiraApi.ts`, `claude/mods/jira-sessions/` | The list of opened sessions with the auto-merge state, its routes and the switch's, and the `/jira-sessions` pane (its own tsconfig and tests). |
 | `src/sessions/unfinished.ts` | The "unfinished" check through `swarm.py verify`. |
 | `src/sessions/pricing.ts`, `commitLinks.ts`, `repoResolve.ts`, `gitRange.ts` | Cost estimates, commit web links, repo keys, push and merge ranges. |
 | `src/sessions/readModel.ts`, `view.ts` | What the routes and tools read, and the shapes they return. |
@@ -743,3 +881,8 @@ $V mcp RUN sessions_search '{"query":"feat"}'
   `tests/integration/sessions.*.int.test.ts` and `sessionHooks.int.test.ts`.
 - The pictures in this guide are retaken with `node scripts/docs/capture.mjs sessions`
   (`scripts/docs/shots/sessions.mjs` seeds a made-up project, `tidepool`).
+
+The Jira watch and auto-merge have their own entry, `.claude/skills/verify-notesd/features/jira-watch.md`:
+unit tests for the watch and the queue, and `scripts/jira/auto-merge.sh`, which drives the switch, its
+routes and the queue on a throwaway daemon against the fake tmux and seeded sessions. Never switch
+auto-merge on against the live daemon to try a change.
