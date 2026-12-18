@@ -3,6 +3,12 @@
   "coordinator": "orch-jira-auto-merge",
   "coordinator_session_id": "be010065-bd9e-44e0-9112-7d3d5f1ac536",
   "created": "2026-12-18T13:33:40+07:00",
+  "landed": {
+    "at": "2026-12-18T14:21:28+07:00",
+    "base": "main",
+    "commit": "9f5dc556b57909abd673b9a991aaec2a6f865186",
+    "machine": "pc"
+  },
   "phases": [
     {
       "card": null,
@@ -62,7 +68,7 @@
     },
     {
       "card": null,
-      "commit": null,
+      "commit": "cf92e13",
       "depends_on": [
         1,
         2,
@@ -70,21 +76,21 @@
       ],
       "difficulty": "EASY",
       "n": 4,
-      "note": null,
+      "note": "CLAUDE.md Jira rule rewritten, sessions guide Auto-merge section, jira-watch entry and scripts/jira/auto-merge.sh (14 stages PASS); plan's seed SQL needed \"window\" quoted (reserved word); one unrelated flaky torrent timing test in full npm test passed alone; proof: verified-after-fix /home/miftah/.local/state/notesd-verify/1218-141400-1008025/evidence",
       "package": "docs, `.claude/skills/verify-notesd",
       "plan": ".workflows/plan/jira-auto-merge/phase-4.md",
-      "reported_at": null,
+      "reported_at": "2026-12-18T14:20:56+07:00",
       "satisfies": [
         "R5"
       ],
-      "status": "spawned",
-      "task_id": null,
+      "status": "done",
+      "task_id": "P1-NOTES-JM04",
       "title": "Rules, guide and verification entry"
     }
   ],
   "plan": "/home/miftah/mcp-notes/.workflows/orchestration/jira-auto-merge/PLAN.md",
   "repo": "/home/miftah/mcp-notes",
   "slug": "jira-auto-merge",
-  "updated": "2026-12-18T14:10:42+07:00",
+  "updated": "2026-12-18T14:21:28+07:00",
   "worktree": "/home/miftah/.worktrees/mcp-notes/jira-auto-merge"
 }
