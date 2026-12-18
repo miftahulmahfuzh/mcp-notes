@@ -209,7 +209,7 @@ Every dependency (store, live registry, pane typing, resumer, clock, timers, log
 |---|-------|-----------|---------|-------|-----------|------------|------|--------|------|
 | 1 | State, markers, prompts and API | R1, R4, R5 | `src/jira`, `src/http`, `src/db` | 18 | — | NORMAL | `.workflows/plan/jira-auto-merge/phase-1.md` | — | — |
 | 2 | The auto-merge supervisor | R3, R4 | `src/jira`, `src/sessions`, daemon wiring | 6 | 1 | HARD | `.workflows/plan/jira-auto-merge/phase-2.md` | — | — |
-| 3 | The pane: toggle, glyph, halt line | R2 | `claude/mods/jira-sessions` | 4 | — | NORMAL | `.workflows/plan/jira-auto-merge/phase-3.md` | — | — |
+| 3 | The pane: toggle, glyph, halt line | R2 | `claude/mods/jira-sessions` | 4 | — | NORMAL | `.workflows/plan/jira-auto-merge/phase-3.md` | P1-NOTES-JM03 ✓ | — |
 | 4 | Rules, guide and verification entry | R5 | docs, `.claude/skills/verify-notesd` | 5 | 1, 2, 3 | EASY | `.workflows/plan/jira-auto-merge/phase-4.md` | — | — |
 
 The dependency edges are the ones the analysis set (2 on 1; 3 on nothing, beside 1; 4 on 1, 2, 3). No file collision forced another edge: phases 1 and 2 share no file, and phase 3 touches nothing outside the mod.

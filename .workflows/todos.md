@@ -2,12 +2,12 @@
 
 **Package Path**: `.`
 **Package Code**: NOTES
-**Last Updated**: 2026-12-15
-**Total Active Tasks**: 1
+**Last Updated**: 2026-12-18
+**Total Active Tasks**: 2
 
 ## Quick Stats
 - P0 Critical: 0
-- P1 High: 1
+- P1 High: 2
 - P2 Medium: 0
 - P3 Low: 0
 - P4 Backlog: 0
@@ -21,6 +21,23 @@
 ### [P0] Critical
 
 ### [P1] High
+- [x] **P1-NOTES-JM03** Phase 3: The pane: toggle, glyph, halt line
+  - **Difficulty**: NORMAL
+  - **Type**: Feature
+  - **Context**: Owns `claude/mods/jira-sessions/hooks/register.tsx`, `tests/register.test.tsx`, `README.md`, `.claude-plugin/plugin.json`. Does not touch anything outside `claude/mods/jira-sessions/`. Exit: `claude plugin validate` and `claude plugin test` pass (18 pass, 0 fail); the tests cover the toggle press both ways, the daemon refusing, each glyph, the halt line and its button, `auto` in place of `you` (only when `last_prompt_at === sort_at`), and a daemon that sends no `auto_merge`.
+  - **Status**: completed
+  - **Plan Set**: `/home/miftah/mcp-notes/.workflows/orchestration/jira-auto-merge/PLAN.md` (phase 3 of 4)
+  - **Satisfies**: R2 — (2) /jira-sessions pane: a Button in the header that shows and toggles auto-merge ON/OFF (no dedicated toggle element exists; Button press runs code with no model turn); sessions merged via auto-merge get a glyph on the ticket's FIRST line, no new row; show "queue halted at <KEY>" when halted. · criteria: R2.1, R2.2, R2.3
+  - **Depends on**: none
+  - **Plan**: `.workflows/plan/P1-NOTES-JM03.md`
+  - **Completed**: 2026-12-18 13:36
+  - **Method**: /implement
+  - **Files**: claude/mods/jira-sessions/hooks/register.tsx, claude/mods/jira-sessions/tests/register.test.tsx, claude/mods/jira-sessions/README.md, claude/mods/jira-sessions/.claude-plugin/plugin.json, .workflows/todos.md, .workflows/plan/P1-NOTES-JM03.md, .workflows/plan/JIRA_AUTO_MERGE_PLAN.md
+  - **Proof**: verified-first-pass — 7 journeys, evidence /tmp/claude-1000/-home-miftah--worktrees-mcp-notes-jira-auto-merge-p3/d3cfb0e7-d92b-4362-bf31-2d9f0fd95927/scratchpad/plugin-test.txt
+  - **Drift**: The plan's exit criteria say `18 pass` (12 + 6); its Step 4 code block holds 7 tests, so the run is `19 pass, 0 fail`. All 12 earlier tests pass unmodified (neighbor check 11 of 11 by its grep).
+  - **Decided**: Where and how many tasks to create in a swarm → only phase 3's task, in the root .workflows/todos.md (rung 6: the soak-screen set's convention, one task per phase commit; peers in sibling worktrees create their own)
+    Exit criteria say 18 pass, the code block yields 19 → the code block stands, nothing removed (rung 3: the phase plan's code blocks over the count in prose)
+  - **Bookkeeping**: entry flipped in place (not moved to Completed Tasks) and Quick Stats left as this phase wrote them, matching this repo's swarm precedent, to avoid conflicts with peer phases editing the same file in their own worktrees; the coordinator's integrator reconciles them. Phase 3 ticked in the worktree's `.workflows/plan/JIRA_AUTO_MERGE_PLAN.md` (TaskID cell; the executor had put the TaskID in the Depends-on cell, restored to `—`); the index's `**Status:**` line left as is to avoid a conflict with phases 1 and 2 running beside it; the coordinator's index was not edited. No successor to unblock: phase 4 mints its own task in its own worktree.
 - [x] **P1-NOTES-SK01** Phase 1: The soak Chrome
   - **Difficulty**: HARD
   - **Type**: Feature
