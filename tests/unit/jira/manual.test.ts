@@ -93,6 +93,7 @@ describe('startTicketByHand', () => {
     expect(result).toEqual({ status: 'opened', key: 'BUG-7', summary: '[BE][acme-ai] summary of BUG-7', window: 'work:1', sessionId: 'sid-1' });
     expect(w.opened).toHaveLength(1);
     expect(w.opened[0]!.prompt).toContain(`Jira ticket BUG-7 (${BASE}/browse/BUG-7)`);
+    expect(w.opened[0]!.prompt).toContain('JIRA-SESSION-RESULT: ready-fix');
     expect(w.rows.get('BUG-7')).toMatchObject({ status: 'spawned', source: 'manual', sessionId: 'sid-1' });
     expect(w.lines.join('\n')).toContain('opened a session for BUG-7 in work:1 (started by hand)');
   });
@@ -292,9 +293,10 @@ describe('ticket link notes', () => {
 
 describe('the pane rows', () => {
   it('say who opened the session and which note holds its ticket link', () => {
+    const merge = { mergeState: null, mergeSentAt: null, mergeDoneAt: null, mergeDetail: null, lastReply: null, lastPromptSeq: null };
     const rows = [
-      { key: 'BUG-7', summary: 's', spawnedAt: NOW, sessionId: 'sid-1', nodeId: 'A0-3G', repo: 'r', lastPromptAt: null, source: 'manual' as const, noteId: 'N-001' },
-      { key: 'BUG-8', summary: 's', spawnedAt: SINCE, sessionId: 'sid-2', nodeId: null, repo: 'r', lastPromptAt: null, source: 'watch' as const, noteId: null },
+      { key: 'BUG-7', summary: 's', spawnedAt: NOW, sessionId: 'sid-1', nodeId: 'A0-3G', repo: 'r', lastPromptAt: null, source: 'manual' as const, noteId: 'N-001', ...merge },
+      { key: 'BUG-8', summary: 's', spawnedAt: SINCE, sessionId: 'sid-2', nodeId: null, repo: 'r', lastPromptAt: null, source: 'watch' as const, noteId: null, ...merge },
     ];
     const out = ticketSessions(rows, new Map(), BASE);
     expect(out[0]).toMatchObject({ key: 'BUG-7', source: 'manual', note_id: 'N-001', url: `${BASE}/browse/BUG-7` });
