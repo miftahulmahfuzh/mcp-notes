@@ -1,6 +1,17 @@
 import { randomUUID } from 'node:crypto';
 import type { AppDeps } from '../deps.js';
-import { defaultClaudeWindowDeps, openClaudeWindow, pickTmuxSession, promptArgs, type ClaudeWindowDeps } from '../sessions/resume.js';
+import { readLiveRegistry, type LiveSession } from '../sessions/registry.js';
+import {
+  defaultClaudeWindowDeps,
+  messagePane,
+  openClaudeWindow,
+  pickTmuxSession,
+  promptArgs,
+  type ClaudeWindowDeps,
+  type SessionResumer,
+  type TmuxDeps,
+} from '../sessions/resume.js';
+import { AUTO_MERGE_TICK_MS, startAutoMerge, type AutoMergeDeps, type AutoMergeStore, type AutoMergeSupervisor } from './autoMerge.js';
 import { JiraClient, defaultCredentialFiles, loadAuth } from './client.js';
 import { startTicketByHand, type ManualStartResult } from './manual.js';
 import { linkTicketNotes, singleFlight } from './notes.js';
@@ -143,4 +154,46 @@ export function startJiraWatch(deps: Pick<AppDeps, 'config' | 'db'> & Partial<Pi
     `[notesd] jira watch on: ${cfg.baseUrl} every ${Math.round(cfg.pollMs / 1000)} s, sessions in ${cfg.repoDir} on ${cfg.model}, up to ${cfg.dailyCap} a day`,
   );
   return (io.start ?? startWatcher)(watchDeps, { baseUrl: cfg.baseUrl, jql: cfg.jql, match: cfg.match, dailyCap: cfg.dailyCap }, cfg.pollMs);
+}
+
+export interface StartJiraAutoMergeIo {
+  /** The daemon's one SessionResumer (shared with the HTTP routes): closed ticket sessions are resumed through it. */
+  resumer: SessionResumer;
+  log?: (line: string) => void;
+  /** Tests pass a fake; default: Claude Code's live-session registry under CLAUDE_HOME. */
+  live?: () => Promise<Map<string, LiveSession>>;
+  /** Tests pass a fake; default: this machine's tmux (NOTESD_TMUX_BIN, NOTESD_TMUX_SOCKET). */
+  window?: () => TmuxDeps;
+  /** Tests pass a fake; default: JiraWatchRepo on the daemon's database. */
+  store?: AutoMergeStore;
+  /** Tests pass a fake loop or one with fake timers; default: startAutoMerge. */
+  start?: (deps: AutoMergeDeps, intervalMs: number) => AutoMergeSupervisor;
+}
+
+/**
+ * The Jira auto-merge supervisor (src/jira/autoMerge.ts). Started whenever `JIRA_WATCH_BASE_URL` and
+ * `JIRA_WATCH_REPO_DIR` are set, with the watch on or off, because sessions started by hand with `/fix-jira-ticket`
+ * exist with the watch off. It sends only while the switch stored in `jira_watch_state` is on (off by default, and
+ * on every throwaway or test database). Returns the supervisor to close, or null when the Jira settings are absent.
+ */
+export function startJiraAutoMerge(deps: Pick<AppDeps, 'config' | 'db'>, io: StartJiraAutoMergeIo): AutoMergeSupervisor | null {
+  const cfg = deps.config.jiraWatch;
+  if (cfg === undefined || cfg.baseUrl === '' || cfg.repoDir === '') return null;
+  const log = io.log ?? ((line: string) => console.log(line));
+  let tmuxDeps: TmuxDeps | undefined;
+  const window = io.window ?? (() => (tmuxDeps ??= defaultClaudeWindowDeps({ claudeBin: deps.config.chat.claudeBin })));
+  const autoMergeDeps: AutoMergeDeps = {
+    store: io.store ?? new JiraWatchRepo(deps.db),
+    live: io.live ?? (() => readLiveRegistry({ claudeHome: deps.config.sessions.claudeHome })),
+    // messagePane only: resumeNode would focus the pane first and move the owner's tmux client.
+    typeIntoPane: (paneId, text) => messagePane(window(), paneId, text),
+    resumer: io.resumer,
+    permissionMode: cfg.permissionMode,
+    now: () => new Date(),
+    log,
+  };
+  log(
+    `[notesd] jira auto-merge supervisor on: a tick every ${Math.round(AUTO_MERGE_TICK_MS / 1000)} s; it sends only while the switch in /jira-sessions is ON`,
+  );
+  return (io.start ?? startAutoMerge)(autoMergeDeps, AUTO_MERGE_TICK_MS);
 }

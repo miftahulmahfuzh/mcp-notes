@@ -431,7 +431,7 @@ export async function focusPane(deps: ResumeDeps, paneId: string): Promise<void>
 }
 
 /** Type text into the pane as one bracketed paste, then Enter. Leaves copy mode first. */
-export async function messagePane(deps: ResumeDeps, paneId: string, text: string): Promise<void> {
+export async function messagePane(deps: TmuxDeps, paneId: string, text: string): Promise<void> {
   const inMode = (await tmux(deps, ['display-message', '-p', '-t', paneId, '#{pane_in_mode}'])).trim();
   if (inMode === '1') await tmux(deps, ['send-keys', '-t', paneId, '-X', 'cancel']);
   const buffer = `notesd-resume-${randomBytes(4).toString('hex')}`;

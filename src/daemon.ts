@@ -20,6 +20,7 @@ import type { ImageEmbedder } from './embeddings/imageEmbedder.js';
 import { embedderFromConfig } from './embeddings/openrouter.js';
 import { imageEmbedderFromConfig } from './embeddings/openrouterImage.js';
 import { createApp } from './http/app.js';
+import { defaultSessionResumer } from './http/sessionResume.js';
 import { buildMovieWriters, startMovies, startMoviesHealth } from './movies/start.js';
 import { NoteEvents } from './notes/events.js';
 import { NotesService } from './notes/service.js';
@@ -148,7 +149,10 @@ export async function startDaemon(config: Config, options: StartDaemonOptions = 
   };
   wireStreamExtras(deps, stream, movieStreams, port$);
   const { chat, agent } = buildChatBackend(config, options.chat, port$);
-  const app = createApp(deps, { chat });
+  // One resumer for the routes, the MCP tool and the Jira auto-merge: its memory of windows opened moments ago is
+  // what stops a session from being resumed twice before the registry lists it.
+  const sessionResume = defaultSessionResumer(deps);
+  const app = createApp(deps, { chat, sessionResume });
 
   const server = serve({ fetch: app.fetch, hostname: config.host, port: config.port });
   let port: number;
@@ -160,7 +164,7 @@ export async function startDaemon(config: Config, options: StartDaemonOptions = 
   }
   boundPort = port;
   await startMoviesHealth(moviesHealth);
-  const stopBackground = await startBackground(deps, { sessionSummarizer: buildSessionSummarizer(config) });
+  const stopBackground = await startBackground(deps, { sessionSummarizer: buildSessionSummarizer(config), sessionResumer: sessionResume });
   // Once the stage is complete the daemon asks to be restarted, and waits with that while something plays.
   const stopSharedImport = startSharedImportRestart({
     importDatabaseUrl: config.importDatabaseUrl,
